@@ -23,13 +23,17 @@ router = APIRouter()
 
 ACTIONABLE_PRIORITIES = {"Emergency", "Alert", "Critical", "Error", "Warning"}
 
-_ALERT_TRUSTED_IPS = {"127.0.0.1", "::1", "10.89.0.1"}
+_CONTAINER_ID_RE = __import__("re").compile(r"^[0-9a-f]{12,64}$")
+
 _extra = os.environ.get("ARBITER_ALERT_TRUSTED_IPS", "")
+_ALERT_TRUSTED_IPS: set[str] = set()
 if _extra:
     _ALERT_TRUSTED_IPS.update(ip.strip() for ip in _extra.split(",") if ip.strip())
 
 
 async def _handle_falco_alert(alert: dict, session: AsyncSession) -> dict:
+    from fastapi import HTTPException
+
     output_fields = alert.get("output_fields", {})
     container_id = output_fields.get("container.id", "")
     container_name = output_fields.get("container.name", "")
@@ -37,6 +41,12 @@ async def _handle_falco_alert(alert: dict, session: AsyncSession) -> dict:
 
     if not container_id or container_id == "host":
         return {"transitioned": False, "detail": "no container.id in alert"}
+
+    if not _CONTAINER_ID_RE.match(container_id):
+        raise HTTPException(
+            status_code=400,
+            detail=f"invalid container.id: must be 12-64 hex characters",
+        )
 
     # Falco sends 12-char short container IDs; metadata stores full 64-char IDs.
     stmt = select(Workload).where(
@@ -115,14 +125,14 @@ async def receive_falco_alert(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    # Falco HTTP output cannot send Bearer tokens — accept from localhost
+    from fastapi import HTTPException
+
     client = request.client
-    if client and client.host not in _ALERT_TRUSTED_IPS:
+    trusted = _ALERT_TRUSTED_IPS and client and client.host in _ALERT_TRUSTED_IPS
+    if not trusted:
         caller = await get_caller(request)
         from server.auth.rbac import check_permission
 
         if not check_permission(caller, "trigger_attestation"):
-            from fastapi import HTTPException
-
             raise HTTPException(status_code=403, detail="permission denied")
     return await _handle_falco_alert(alert, session)

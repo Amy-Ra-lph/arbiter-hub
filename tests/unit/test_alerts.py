@@ -18,7 +18,7 @@ def _make_mock_workload(**overrides):
     w.current_state = overrides.get("current_state", WorkloadState.HEALTHY)
     w.backend_types = overrides.get("backend_types", ["keylime", "falco"])
     w.stale_ttl_seconds = overrides.get("stale_ttl_seconds", 3600)
-    w.metadata_ = overrides.get("metadata_", {"container_id": "abc123def"})
+    w.metadata_ = overrides.get("metadata_", {"container_id": "abc123def45678"})
     return w
 
 
@@ -29,7 +29,7 @@ FALCO_ALERT = {
     "rule": "Read sensitive file untrusted",
     "time": "2026-10-19T12:00:00Z",
     "output_fields": {
-        "container.id": "abc123def",
+        "container.id": "abc123def45678",
         "container.name": "test-agent",
         "evt.type": "openat",
         "fd.name": "/etc/shadow",
