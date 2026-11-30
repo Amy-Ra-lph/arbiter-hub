@@ -80,3 +80,118 @@ async def test_keylime_health_unreachable():
     health = await kb.health()
     assert health.healthy is False
     assert health.backend == "keylime"
+
+
+# --- attestation_status verdict mapping tests ---
+
+import httpx
+import respx
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class MockWorkloadForKeylime:
+    metadata_: dict = field(default_factory=dict)
+
+
+def _make_keylime():
+    return KeylimeBackend(
+        verifier_url="https://keylime.test:8881",
+        ca_cert="",
+        client_cert="",
+        client_key="",
+    )
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_keylime_uses_attestation_status_pass():
+    """attestation_status=pass → PASS regardless of operational_state."""
+    respx.get("https://keylime.test:8881/v2.5/agents/agent-1").mock(
+        return_value=httpx.Response(200, json={
+            "results": {
+                "operational_state": 7,
+                "attestation_status": "pass",
+                "last_successful_attestation": "2026-11-30T12:00:00Z",
+                "attestation_count": 42,
+            }
+        })
+    )
+    kb = _make_keylime()
+    wl = MockWorkloadForKeylime(metadata_={"keylime_agent_uuid": "agent-1"})
+    result = await kb.verify(wl)
+    assert result.verdict == AttestationVerdict.PASS
+    assert result.detail.get("attestation_count") == 42
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_keylime_uses_attestation_status_fail():
+    """attestation_status=fail → FAIL."""
+    respx.get("https://keylime.test:8881/v2.5/agents/agent-1").mock(
+        return_value=httpx.Response(200, json={
+            "results": {
+                "operational_state": 3,
+                "attestation_status": "fail",
+            }
+        })
+    )
+    kb = _make_keylime()
+    wl = MockWorkloadForKeylime(metadata_={"keylime_agent_uuid": "agent-1"})
+    result = await kb.verify(wl)
+    assert result.verdict == AttestationVerdict.FAIL
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_keylime_pending_maps_to_unavailable():
+    """attestation_status=pending → UNAVAILABLE (not yet attested)."""
+    respx.get("https://keylime.test:8881/v2.5/agents/agent-1").mock(
+        return_value=httpx.Response(200, json={
+            "results": {
+                "operational_state": 5,
+                "attestation_status": "pending",
+            }
+        })
+    )
+    kb = _make_keylime()
+    wl = MockWorkloadForKeylime(metadata_={"keylime_agent_uuid": "agent-1"})
+    result = await kb.verify(wl)
+    assert result.verdict == AttestationVerdict.UNAVAILABLE
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_keylime_timeout_maps_to_unavailable():
+    """attestation_status=timeout → UNAVAILABLE."""
+    respx.get("https://keylime.test:8881/v2.5/agents/agent-1").mock(
+        return_value=httpx.Response(200, json={
+            "results": {
+                "operational_state": 3,
+                "attestation_status": "timeout",
+            }
+        })
+    )
+    kb = _make_keylime()
+    wl = MockWorkloadForKeylime(metadata_={"keylime_agent_uuid": "agent-1"})
+    result = await kb.verify(wl)
+    assert result.verdict == AttestationVerdict.UNAVAILABLE
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_keylime_push_mode_uses_attestation_status():
+    """Push-mode agent (operational_state null) with attestation_status=pass → PASS."""
+    respx.get("https://keylime.test:8881/v2.5/agents/agent-1").mock(
+        return_value=httpx.Response(200, json={
+            "results": {
+                "attestation_status": "pass",
+                "attestation_count": 10,
+            }
+        })
+    )
+    kb = _make_keylime()
+    wl = MockWorkloadForKeylime(metadata_={"keylime_agent_uuid": "agent-1"})
+    result = await kb.verify(wl)
+    assert result.verdict == AttestationVerdict.PASS
