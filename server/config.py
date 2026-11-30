@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     oidc_ui_scopes: str = ""
 
     kbs_encryption_key_file: str = "/etc/arbiter/kbs.key"
+    kbs_max_attestation_age: int = 3600
     policy_file: str = "/etc/arbiter/policies.yaml"
     webhook_config_file: str = "/etc/arbiter/webhooks.yaml"
 
