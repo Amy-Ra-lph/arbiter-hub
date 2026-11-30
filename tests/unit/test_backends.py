@@ -195,3 +195,17 @@ async def test_keylime_push_mode_uses_attestation_status():
     wl = MockWorkloadForKeylime(metadata_={"keylime_agent_uuid": "agent-1"})
     result = await kb.verify(wl)
     assert result.verdict == AttestationVerdict.PASS
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_keylime_revoke_deletes_agent():
+    """Revoking a workload must DELETE the agent from the Keylime verifier."""
+    respx.delete("https://keylime.test:8881/v2.5/agents/agent-1").mock(
+        return_value=httpx.Response(200, json={"results": {}})
+    )
+    kb = _make_keylime()
+    wl = MockWorkloadForKeylime(metadata_={"keylime_agent_uuid": "agent-1"})
+    result = await kb.revoke(wl)
+    assert result.success is True
+    assert respx.calls.call_count == 1

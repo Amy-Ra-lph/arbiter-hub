@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +31,11 @@ from server.models.schemas import (
     WorkloadList,
     WorkloadRead,
 )
+from server.api.webhooks import dispatch_webhooks
+from server.backends.base import BackendRegistry
 from server.state.machine import InvalidTransitionError, transition
+
+log = __import__("logging").getLogger(__name__)
 
 router = APIRouter()
 
@@ -347,6 +351,7 @@ async def register_workload(
 async def revoke_workload(
     workload_id: UUID,
     body: RevokeRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     caller: CallerIdentity = require_permission("revoke_workload"),
 ):
@@ -355,6 +360,7 @@ async def revoke_workload(
     workload = result.scalar_one_or_none()
     if not workload:
         raise HTTPException(status_code=404, detail="workload not found")
+    pre_state = workload.current_state
     try:
         record = await transition(
             session,
@@ -363,10 +369,30 @@ async def revoke_workload(
             triggered_by=caller.principal,
             justification=body.justification,
         )
-        await session.commit()
-        return {"status": "revoked", "transition_id": str(record.id)}
     except InvalidTransitionError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+    registry: BackendRegistry | None = getattr(request.app.state, "backend_registry", None)
+    if registry:
+        for bt in workload.backend_types:
+            try:
+                backend = registry.get(bt)
+                await backend.revoke(workload)
+            except Exception:
+                log.warning("backend %s revoke failed for %s (best-effort)", bt, workload_id)
+
+    await session.commit()
+
+    await dispatch_webhooks(
+        session,
+        "workload.revoked",
+        workload.id,
+        pre_state.value,
+        WorkloadState.REVOKED.value,
+        {"justification": body.justification, "triggered_by": caller.principal},
+    )
+
+    return {"status": "revoked", "transition_id": str(record.id)}
 
 
 @router.post("/workloads/{workload_id}/remediate")
