@@ -73,10 +73,16 @@ def test_scope_check_specific():
     assert check_scope(identity, "agent-bar") is False
 
 
-def test_auth_mode_defaults_to_dev():
+def test_auth_mode_explicit_dev():
     from server.auth.dependencies import _resolve_auth_mode
 
     assert _resolve_auth_mode(auth_mode="dev", dev_mode_legacy=False) == "dev"
+
+
+def test_auth_mode_empty_no_legacy_returns_empty():
+    from server.auth.dependencies import _resolve_auth_mode
+
+    assert _resolve_auth_mode(auth_mode="", dev_mode_legacy=False) == ""
 
 
 def test_dev_mode_legacy_sets_auth_mode_dev():

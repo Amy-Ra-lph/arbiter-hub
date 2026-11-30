@@ -99,6 +99,10 @@ limiter = Limiter(key_func=get_remote_address)
 
 
 def create_app() -> FastAPI:
+    from server.auth.dependencies import validate_auth_mode
+
+    validate_auth_mode(settings.auth_mode)
+
     app = FastAPI(
         title="Arbiter Hub",
         description="Federation hub for workload attestation",

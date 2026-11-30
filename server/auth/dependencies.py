@@ -14,12 +14,26 @@ _oidc_validator = None
 _local_provider = None
 
 
+VALID_AUTH_MODES = {"dev", "proxy", "local", "oidc"}
+
+
+def validate_auth_mode(mode: str) -> None:
+    if not mode:
+        logger.critical("ARBITER_AUTH_MODE not set — refusing to start with implicit default")
+        raise SystemExit(1)
+    if mode not in VALID_AUTH_MODES:
+        logger.critical("ARBITER_AUTH_MODE=%r is not one of %s", mode, sorted(VALID_AUTH_MODES))
+        raise SystemExit(1)
+    if mode == "dev":
+        logger.warning("auth_mode=dev: all callers get admin — do NOT use in production")
+
+
 def _resolve_auth_mode(auth_mode: str, dev_mode_legacy: bool) -> str:
     if auth_mode:
         return auth_mode
     if dev_mode_legacy:
         return "dev"
-    return "dev"
+    return ""
 
 
 _dev_mode_legacy = os.environ.get("ARBITER_DEV_MODE", "").lower() in (

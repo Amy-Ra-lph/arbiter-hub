@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     rhtas_fulcio_url: str = ""
     rhtas_tuf_root: str = ""
 
-    auth_mode: str = "dev"
+    auth_mode: str = ""
     local_admin_enabled: bool = False
     local_admin_password: SecretStr = SecretStr("")
     local_signing_key: str = ""

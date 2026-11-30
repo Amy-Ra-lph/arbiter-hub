@@ -1,6 +1,8 @@
 import asyncio
 import os
 
+os.environ.setdefault("ARBITER_AUTH_MODE", "dev")
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
