@@ -137,6 +137,11 @@ async def trigger_attestation(
         workload.last_attested_at = datetime.now(UTC)
     elif composite == AttestationVerdict.FAIL:
         await transition(session, workload, WorkloadState.FAILED, "attestation_result")
+    elif composite == AttestationVerdict.UNAVAILABLE:
+        await transition(
+            session, workload, WorkloadState.STALE, "attestation_result",
+            justification="backend(s) unavailable, cannot confirm health",
+        )
 
     await session.commit()
 
@@ -160,7 +165,7 @@ async def trigger_attestation(
 
     if composite == AttestationVerdict.UNAVAILABLE:
         response_detail["message"] = (
-            "One or more backends unavailable; workload remains in current state"
+            "One or more backends unavailable; workload moved to stale"
         )
 
     return response_detail
