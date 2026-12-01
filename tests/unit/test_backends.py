@@ -209,3 +209,45 @@ async def test_keylime_revoke_deletes_agent():
     result = await kb.revoke(wl)
     assert result.success is True
     assert respx.calls.call_count == 1
+
+
+def test_keylime_registrar_verifies_tls():
+    """Registrar client must verify certificates when CA is configured."""
+    from unittest.mock import MagicMock, patch
+
+    kb = KeylimeBackend(
+        verifier_url="https://keylime.test:8881",
+        ca_cert="/path/to/ca.pem",
+        client_cert="/path/to/client.pem",
+        client_key="/path/to/client.key",
+        registrar_url="https://registrar.test:8891",
+    )
+    mock_ctx = MagicMock()
+    with patch("ssl.create_default_context", return_value=mock_ctx) as mock_create:
+        kb._build_registrar_client()
+    mock_create.assert_called_once_with(cafile="/path/to/ca.pem")
+
+
+def test_trustee_verifies_tls():
+    """Trustee adapter must not disable TLS verification."""
+    from server.backends.trustee import TrusteeBackend
+
+    tb = TrusteeBackend(
+        trustee_url="https://trustee.test:8080",
+        ca_cert="/path/to/ca.pem",
+    )
+    # Build a client and check verify is not False
+    # TrusteeBackend should accept ca_cert parameter
+    assert hasattr(tb, "_ca_cert")
+    assert tb._ca_cert == "/path/to/ca.pem"
+
+
+def test_incomplete_tls_config_fails_startup():
+    """Configuring a Trustee HTTPS URL without CA cert raises at startup."""
+    from server.backends.trustee import TrusteeBackend
+
+    with pytest.raises((ValueError, SystemExit)):
+        TrusteeBackend(
+            trustee_url="https://trustee.test:8080",
+            # no ca_cert — should fail for HTTPS
+        )

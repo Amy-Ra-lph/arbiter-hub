@@ -10,7 +10,7 @@ from server.models.db import AttestationVerdict
 
 
 def test_trustee_implements_protocol():
-    tb = TrusteeBackend(trustee_url="https://localhost:8085")
+    tb = TrusteeBackend(trustee_url="https://localhost:8085", ca_cert="/path/to/ca.pem")
     assert isinstance(tb, AttestationBackend)
 
 
@@ -26,7 +26,7 @@ def test_rekor_implements_protocol():
 
 @pytest.mark.asyncio
 async def test_trustee_health_unreachable():
-    tb = TrusteeBackend(trustee_url="https://unreachable:8085")
+    tb = TrusteeBackend(trustee_url="https://unreachable:8085", ca_cert="/path/to/ca.pem")
     health = await tb.health()
     assert health.healthy is False
     assert health.backend == "trustee"

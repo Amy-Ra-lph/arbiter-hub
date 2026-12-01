@@ -15,9 +15,18 @@ log = logging.getLogger(__name__)
 
 
 class TrusteeBackend:
-    def __init__(self, trustee_url: str, timeout: float = 10.0):
+    def __init__(self, trustee_url: str, ca_cert: str = "", timeout: float = 10.0):
         self._url = trustee_url.rstrip("/")
+        self._ca_cert = ca_cert
         self._timeout = timeout
+        if trustee_url.startswith("https://") and not ca_cert:
+            raise ValueError(
+                f"ARBITER_TRUSTEE_CA_CERT required for HTTPS trustee URL: {trustee_url}"
+            )
+
+    def _build_client(self) -> httpx.AsyncClient:
+        verify: bool | str = self._ca_cert if self._ca_cert else True
+        return httpx.AsyncClient(timeout=self._timeout, verify=verify)
 
     async def verify(self, workload: Workload) -> AttestationResult:
         tee_type = workload.metadata_.get("tee_type", "sample")
@@ -30,7 +39,7 @@ class TrusteeBackend:
                 detail={"error": "no tee_evidence in workload metadata"},
             )
         try:
-            async with httpx.AsyncClient(timeout=self._timeout, verify=False) as client:
+            async with self._build_client() as client:
                 resp = await client.post(
                     f"{self._url}/kbs/v0/attest",
                     json={"tee_type": tee_type, "evidence": evidence},
@@ -64,7 +73,7 @@ class TrusteeBackend:
 
     async def enroll(self, workload: Workload, policy: dict) -> EnrollResult:
         try:
-            async with httpx.AsyncClient(timeout=self._timeout, verify=False) as client:
+            async with self._build_client() as client:
                 resp = await client.post(
                     f"{self._url}/kbs/v0/register",
                     json={
@@ -84,7 +93,7 @@ class TrusteeBackend:
 
     async def health(self) -> BackendHealth:
         try:
-            async with httpx.AsyncClient(timeout=self._timeout, verify=False) as client:
+            async with self._build_client() as client:
                 resp = await client.get(f"{self._url}/kbs/v0/health")
                 resp.raise_for_status()
                 return BackendHealth(

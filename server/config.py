@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     keylime_client_key: str = ""
 
     trustee_url: str = ""
+    trustee_ca_cert: str = ""
     cosign_binary: str = "cosign"
     cosign_public_key: str = ""
     cosign_insecure_ignore_tlog: bool = False

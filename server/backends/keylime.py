@@ -49,17 +49,12 @@ class KeylimeBackend:
         return httpx.AsyncClient(**kwargs)
 
     def _build_registrar_client(self) -> httpx.AsyncClient:
-        """Registrar uses a different server cert.
-
-        Disable verification but send mTLS client cert.
-        """
+        """Registrar client verifies certs using the same CA as the verifier."""
         kwargs: dict = {"timeout": self._timeout, "verify": False}
-        if self._client_cert and self._client_key:
+        if self._ca_cert and self._client_cert and self._client_key:
             import ssl
 
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
+            ctx = ssl.create_default_context(cafile=self._ca_cert)
             ctx.load_cert_chain(self._client_cert, self._client_key)
             kwargs["verify"] = ctx
         return httpx.AsyncClient(**kwargs)
