@@ -97,9 +97,25 @@ After=swtpm-agent.service
 Wants=swtpm-agent.service
 
 [Service]
+# swtpm does not auto-initialize on this build. Flush leaked transient objects
+# (0x902 is TPM_RC_OBJECT_MEMORY after crash loops) and issue Startup, or the
+# agent fails CreatePrimary.
+ExecStartPre=-/usr/bin/tpm2_flushcontext -t -T swtpm:host=127.0.0.1,port=2321
+ExecStartPre=-/usr/bin/tpm2_startup -c -T swtpm:host=127.0.0.1,port=2321
 Environment="TCTI=swtpm:host=127.0.0.1,port=2321"
 Environment="TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321"
 TCTI
+# The verifier rejects the tenant unless the agent trusts the CV CA; the IdM
+# node publishes it at /keylime-ca.crt (see idm-firstboot.sh).
+mkdir -p /var/lib/keylime/cv_ca
+if curl -sf --cacert /etc/ipa/ca.crt "https://${IDM_HOST}/keylime-ca.crt" \
+        -o /var/lib/keylime/cv_ca/cacert.crt; then
+    chown -R keylime:keylime /var/lib/keylime/cv_ca
+    chmod 640 /var/lib/keylime/cv_ca/cacert.crt
+else
+    echo "WARNING: could not fetch keylime CV CA from https://${IDM_HOST}/keylime-ca.crt"
+fi
+
 systemctl daemon-reload
 systemctl enable --now keylime_agent
 
@@ -164,21 +180,33 @@ chmod 600 /root/.ssh/id_canary
 
 # Step 5: Demo workload containers
 echo "Starting demo workload containers..."
-# demo/agents ships in the image at /opt/demo/agents (agent Containerfile).
-# The previous version swallowed every error, so a missing directory or a
-# failed pull looked like "container may already exist".
-if [ ! -d /opt/demo/agents ]; then
-    echo "ERROR: /opt/demo/agents missing from image — governed-agent not started"
+# demo/agents ships in the image at /var/opt/demo/agents. /opt is a read-only
+# composefs mount on bootc, so use /var/opt. The previous version swallowed
+# every error, so a missing directory or a failed pull looked like "container
+# may already exist".
+DEMO_DIR="/var/opt/demo/agents"
+mkdir -p "$DEMO_DIR"
+umask 077
+cat > "$DEMO_DIR/governed.env" <<GENV
+HUB_URL=${HUB_API}
+IDP_URL=https://${IDM_HOST}/idp
+CLIENT_ID=${AHDAPA_CLIENT_ID:-arbiter-hub}
+CLIENT_SECRET=${ARBITER_OIDC_CLIENT_SECRET:-}
+MCP_URL=https://${HUB_HOST}/mcp
+TARGET_HOST=${HOSTNAME}
+LOOP=30
+GENV
+if [ ! -f "$DEMO_DIR/governed_agent.py" ]; then
+    echo "ERROR: $DEMO_DIR/governed_agent.py missing from image — governed-agent not started"
 elif podman container exists governed-agent; then
     echo "governed-agent container already exists"
 else
     podman run -d --name governed-agent \
         --restart=always \
-        -e HUB_API="${HUB_API}" \
-        -e AGENT_NAME="governed-${HOSTNAME}" \
-        -v /opt/demo/agents:/app:ro,Z \
+        --env-file /var/opt/demo/agents/governed.env \
+        -v /var/opt/demo/agents:/app:ro,Z \
         docker.io/library/python:3.12-slim \
-        python3 /app/governed_agent.py \
+        sh /app/run_governed.sh \
         || echo "ERROR: governed-agent failed to start — inspect: podman logs governed-agent"
 fi
 

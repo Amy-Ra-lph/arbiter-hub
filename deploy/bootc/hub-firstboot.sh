@@ -276,12 +276,16 @@ def spki_to_jwk(der):
 
 keys = []
 for a in auths:
+    if a.get("tainted"):
+        continue
     der = base64.b64decode(a.get("public_key", ""))
     jwk = spki_to_jwk(der)
-    # RFC 7638 thumbprint — SPIRE publishes this as the kid
-    canon = json.dumps({"crv": jwk["crv"], "kty": "EC", "x": jwk["x"], "y": jwk["y"]},
-                       separators=(",", ":"), sort_keys=True)
-    jwk["kid"] = b64url(hashlib.sha256(canon.encode()).digest())
+    # Use SPIRE's own key_id as the JWT `kid`. Computing a thumbprint instead
+    # produces keys that never match the SVID header (observed: JWKS had one
+    # computed kid, tokens carried SPIRE's key_id → "no key verified token").
+    jwk["kid"] = a.get("key_id") or ""
+    if not jwk["kid"]:
+        continue
     jwk["use"] = "sig"
     jwk["alg"] = "ES256" if jwk["crv"] == "P-256" else "ES384"
     keys.append(jwk)
