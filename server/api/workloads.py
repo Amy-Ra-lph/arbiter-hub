@@ -57,10 +57,9 @@ async def list_workloads(
     session: AsyncSession = Depends(get_session),
     caller: CallerIdentity = require_permission("read_workload"),
 ):
-    stmt = select(Workload)
-    count_stmt = select(func.count(Workload.id))
+    stmt = select(Workload).where(Workload.deleted_at.is_(None))
+    count_stmt = select(func.count(Workload.id)).where(Workload.deleted_at.is_(None))
 
-    # Apply filters
     if state:
         stmt = stmt.where(Workload.current_state == state)
         count_stmt = count_stmt.where(Workload.current_state == state)
