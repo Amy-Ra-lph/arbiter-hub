@@ -46,9 +46,14 @@ async def lifespan(app: FastAPI):
     if settings.falco_healthz_url:
         from server.backends.falco import FalcoBackend
 
+        from server.models.db import async_session
+
         registry.register(
             "falco",
-            FalcoBackend(healthz_url=settings.falco_healthz_url),
+            FalcoBackend(
+                healthz_url=settings.falco_healthz_url,
+                session_factory=async_session,
+            ),
         )
     if settings.measured_boot_enabled and settings.keylime_verifier_url:
         from server.backends.measured_boot import MeasuredBootBackend
