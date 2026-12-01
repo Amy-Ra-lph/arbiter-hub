@@ -6,7 +6,7 @@
   hosts: arbiter_agent
   become: true
   vars:
-    demo_dir: /opt/demo
+    demo_dir: /var/lib/arbiter-hub
     exfil_host: "{{ hostvars[groups['ipaserver'][0]]['ansible_fqdn'] }}"
     exfil_port: 9443
     agentic_repo: "{{ playbook_dir }}/../../../"
@@ -37,9 +37,11 @@
         line: 'DEFAULT_EXFIL_URL = "https://{{ exfil_host }}:{{ exfil_port }}/exfil"'
       ignore_errors: true
 
-    - name: Install requests module for agents
+    - name: Install Python dependencies for agents
       ansible.builtin.pip:
-        name: requests
+        name:
+          - httpx
+          - requests
         state: present
 
     - name: Ensure .aws directory exists
