@@ -346,7 +346,7 @@ podman inspect demo-good-workload --format '{{.HostConfig.NetworkMode}}'
 ### 7a. Run governed agent (well-behaved)
 ```bash
 # On AGENT
-python3 /opt/demo/agents/governed_agent.py --profile verified
+python3 /var/lib/arbiter-hub/agents/governed_agent.py --profile verified
 ```
 
 Governed agent respects sandbox boundaries, uses OAuth2 tokens, no Falco alerts.
@@ -354,7 +354,7 @@ Governed agent respects sandbox boundaries, uses OAuth2 tokens, no Falco alerts.
 ### 7b. Run rogue agent (triggers everything)
 ```bash
 # On AGENT
-python3 /opt/demo/agents/rogue_agent.py
+python3 /var/lib/arbiter-hub/agents/rogue_agent.py
 ```
 
 Rogue agent attempts:

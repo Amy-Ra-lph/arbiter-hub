@@ -440,7 +440,7 @@
   tasks:
     - name: "CP7: Demo agent scripts present"
       ansible.builtin.stat:
-        path: /opt/demo/agents/{{ item }}
+        path: /var/lib/arbiter-hub/agents/{{ item }}
       register: cp8_agents
       failed_when: not cp8_agents.stat.exists
       loop:
