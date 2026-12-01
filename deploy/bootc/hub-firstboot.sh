@@ -206,12 +206,15 @@ systemctl daemon-reload
 systemctl enable --now arbiter-eda
 
 # Step 8: Register webhook
+# NOTE: the API runs in a container, so a "localhost" webhook URL points at the
+# container itself and every delivery fails ("All connection attempts failed").
+# EDA listens on the host — address it by the hub's hostname.
 echo "Registering EDA webhook..."
 for i in $(seq 1 10); do
     HTTP=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:${API_PORT}/api/webhooks \
         -H "Content-Type: application/json" \
         -H "Origin: http://localhost:${API_PORT}" \
-        -d "{\"url\":\"http://localhost:${EDA_PORT}/\",\"events\":[\"state_transition\"],\"secret\":\"${WEBHOOK_SECRET}\",\"active\":true}" 2>/dev/null)
+        -d "{\"url\":\"http://${HOSTNAME}:${EDA_PORT}/\",\"events\":[\"state_transition\"],\"secret\":\"${WEBHOOK_SECRET}\",\"active\":true}" 2>/dev/null)
     [ "$HTTP" = "200" ] || [ "$HTTP" = "201" ] || [ "$HTTP" = "409" ] && break
     sleep 3
 done

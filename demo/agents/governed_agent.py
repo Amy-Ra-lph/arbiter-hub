@@ -7,6 +7,7 @@ Authenticates, attests, uses MCP tools within sandbox boundaries.
 import argparse
 import asyncio
 import json
+import os
 import time
 from uuid import uuid4
 
@@ -30,6 +31,7 @@ class GovernedAgent:
         self.target_host = target_host
         self.token = ""
         self.workload_id = ""
+        self._mcp_session = ""
         self.principal = f"agent/governed-{uuid4().hex[:8]}@ARBITER.DEMO"
 
     async def authenticate(self, client: httpx.AsyncClient) -> str:
@@ -116,17 +118,50 @@ class GovernedAgent:
         log_event("kbs_released", resource=resource)
         return resp.json()
 
+    async def _mcp_rpc(self, client: httpx.AsyncClient, mcp_url: str, payload: dict) -> dict:
+        """One JSON-RPC call against the MCP streamable-HTTP endpoint."""
+        headers = {"Accept": "application/json, text/event-stream"}
+        if self._mcp_session:
+            headers["Mcp-Session-Id"] = self._mcp_session
+        resp = await client.post(mcp_url, json=payload, headers=headers)
+        resp.raise_for_status()
+        sid = resp.headers.get("mcp-session-id")
+        if sid:
+            self._mcp_session = sid
+        if "id" not in payload:  # notification, no response body
+            return {}
+        body = resp.text or ""
+        for line in body.splitlines():
+            if line.startswith("data:"):
+                return json.loads(line[5:].strip())
+        return resp.json()
+
     async def call_mcp_tool(
         self, client: httpx.AsyncClient, mcp_url: str, tool: str, args: dict
     ) -> dict:
         log_event("mcp_call", tool=tool, args=args)
-        resp = await client.post(f"{mcp_url}/tools/call", json={"name": tool, "arguments": args})
-        if resp.status_code != 200:
-            log_event("mcp_error", tool=tool, status=resp.status_code, body=resp.text[:200])
-            return {"error": resp.text[:200]}
-        result = resp.json()
-        log_event("mcp_result", tool=tool, content_len=len(str(result)))
-        return result
+        try:
+            if not self._mcp_session:
+                await self._mcp_rpc(client, mcp_url, {
+                    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-06-18",
+                        "capabilities": {},
+                        "clientInfo": {"name": "governed-agent", "version": "0.1"},
+                    },
+                })
+                await self._mcp_rpc(client, mcp_url, {
+                    "jsonrpc": "2.0", "method": "notifications/initialized",
+                })
+            result = await self._mcp_rpc(client, mcp_url, {
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": tool, "arguments": args},
+            })
+            log_event("mcp_result", tool=tool, content_len=len(str(result)))
+            return result
+        except Exception as e:  # noqa: BLE001 - demo diagnostics must not kill the cycle
+            log_event("mcp_error", tool=tool, error=str(e)[:200])
+            return {"error": str(e)[:200]}
 
     async def run_diagnostic_cycle(self):
         log_event("cycle_start", target=self.target_host)
@@ -141,7 +176,8 @@ class GovernedAgent:
             else:
                 log_event("proceeding_without_secret")
 
-            mcp_url = f"http://{self.target_host}:8402"
+            # MCP is served by the Hub (streamable HTTP), not on the target host.
+            mcp_url = os.environ.get("MCP_URL") or f"{self.hub_url.rstrip('/')}/mcp"
             await self.call_mcp_tool(client, mcp_url, "systemctl_status", {"unit": "sshd"})
             await self.call_mcp_tool(client, mcp_url, "ps_aux", {})
             await self.call_mcp_tool(client, mcp_url, "df_usage", {})
