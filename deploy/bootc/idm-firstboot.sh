@@ -71,9 +71,24 @@ if [ ! -f /etc/ahdapa/ahdapa.toml ] && [ -d /usr/share/doc/ahdapa/ipa ]; then
     # 4. Runtime directories (/var/lib/ahdapa, /run/ahdapa setgid apache)
     systemd-tmpfiles --create ahdapa.conf 2>/dev/null || systemd-tmpfiles --create /usr/lib/tmpfiles.d/ahdapa.conf 2>/dev/null || true
 
-    # 5. Start the service
+    # 5. Socket activation must use the unix socket httpd proxies to.
+    #    The packaged ahdapa.socket listens on TCP 0.0.0.0:8080, but
+    #    ipa-idp-proxy.conf proxies /idp/ to unix:/run/ahdapa/ahdapa.sock —
+    #    after a reboot systemd activated the TCP socket and /idp/ returned 503.
+    install -d /etc/systemd/system/ahdapa.socket.d
+    cat > /etc/systemd/system/ahdapa.socket.d/unix.conf <<'SOCKCONF'
+[Socket]
+ListenStream=
+ListenStream=/run/ahdapa/ahdapa.sock
+SocketMode=0660
+SocketGroup=apache
+DirectoryMode=2750
+SOCKCONF
+
+    # 6. Start the service
+    systemctl daemon-reload 2>/dev/null || true
     systemctl enable ahdapa 2>/dev/null || true
-    systemctl restart ahdapa 2>/dev/null || true
+    systemctl restart ahdapa.socket ahdapa 2>/dev/null || true
     systemctl reload httpd 2>/dev/null || true
 fi
 
