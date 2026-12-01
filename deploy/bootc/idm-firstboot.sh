@@ -85,10 +85,114 @@ SocketGroup=apache
 DirectoryMode=2750
 SOCKCONF
 
+    # 5b. Static clients, admin user and SPIFFE federation trust.
+    #     The admin API's LDAP group lookup (S4U2Self over ldapi) fails on this
+    #     build ("Credential cache is empty"), so admin work uses a static user;
+    #     static users skip the LDAP lookup entirely.
+    AHDAPA_CLIENT_SECRET="${AHDAPA_CLIENT_SECRET:-$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')}"
+    AHDAPA_ADMIN_PASSWORD="${AHDAPA_ADMIN_PASSWORD:-${IPA_ADMIN_PASSWORD}}"
+
+    cat > /etc/ahdapa/clients.toml <<CLIENTS
+# Static OAuth2 clients (managed by idm-firstboot.sh)
+
+[[client]]
+client_id                  = "arbiter-hub"
+client_name                = "Arbiter Hub API"
+client_secret              = "${AHDAPA_CLIENT_SECRET}"
+token_endpoint_auth_method = "client_secret_basic"
+scopes                     = ["openid", "profile", "attestation-admin", "attestation-operator", "attestation-viewer", "attestation-agent", "attestation-pipeline"]
+grant_types                = ["authorization_code", "client_credentials"]
+redirect_uris              = ["https://hub.arbiter.demo/", "https://hub.arbiter.demo/auth/callback", "https://hub.arbiter.demo/api/auth/callback"]
+skip_consent               = true
+
+# Zero-credential SPIFFE exchange: Basic auth is client_id:<JWT SVID>
+[[client]]
+client_id                  = "spiffe-workload"
+client_name                = "SPIFFE Workload Identity"
+token_endpoint_auth_method = "none"
+scopes                     = ["openid", "profile", "attestation-agent"]
+grant_types                = ["urn:ietf:params:oauth:grant-type:token-exchange"]
+allowed_token_exchange_audiences = ["https://${HOSTNAME}/idp"]
+redirect_uris              = []
+skip_consent               = true
+CLIENTS
+    chown root:ahdapa /etc/ahdapa/clients.toml
+    chmod 640 /etc/ahdapa/clients.toml
+
+    # Read by the metadata step that configures the agent's OAuth secret.
+    install -d -m 755 /etc/arbiter-hub
+    printf '%s' "$AHDAPA_CLIENT_SECRET" > /etc/arbiter-hub/ahdapa-client-secret
+    chmod 600 /etc/arbiter-hub/ahdapa-client-secret
+
+    cat > /etc/ahdapa/users.toml <<USERS
+# Static users (skip LDAP group lookup). Password matches the IPA admin
+# password unless AHDAPA_ADMIN_PASSWORD overrides it.
+[[user]]
+username = "opsadmin"
+password = "${AHDAPA_ADMIN_PASSWORD}"
+name     = "Demo Ops Admin"
+email    = "opsadmin@arbiter.demo"
+groups   = ["admins"]
+USERS
+    chown root:ahdapa /etc/ahdapa/users.toml
+    chmod 640 /etc/ahdapa/users.toml
+
+    python3 - /etc/ahdapa/ahdapa.toml "${HOSTNAME}" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+add = ""
+if "[clients]" not in s:
+    add += '\n[clients]\nfile = "/etc/ahdapa/clients.toml"\n'
+if "[users]" not in s:
+    add += '\n[users]\nfile = "/etc/ahdapa/users.toml"\n'
+if "[federation]" not in s:
+    add += ('\n[federation]\ntrusted_issuers     = ["https://%s/spire"]\n'
+            'trust_anchors       = []\nmax_clock_skew_secs = 30\n') % sys.argv[2]
+if add:
+    open(p, "a").write(add)
+PY
+    # Keep the trusted issuer in sync with spire-server.conf jwt_issuer.
+
     # 6. Start the service
     systemctl daemon-reload 2>/dev/null || true
     systemctl enable ahdapa 2>/dev/null || true
     systemctl restart ahdapa.socket ahdapa 2>/dev/null || true
+    systemctl reload httpd 2>/dev/null || true
+fi
+
+# ── Keylime verifier + registrar ────────────────────────────────────
+# Packages come from the image. The verifier generates a CV CA and mTLS
+# serving/client certs under /var/lib/keylime/cv_ca on first start; the
+# registrar needs that CA, so start order matters.
+if command -v keylime_verifier >/dev/null 2>&1; then
+    echo "Configuring Keylime verifier and registrar..."
+    sed -i 's/^ip = "127.0.0.1"/ip = "0.0.0.0"/' \
+        /etc/keylime/verifier.conf /etc/keylime/registrar.conf 2>/dev/null || true
+    # swtpm EK certs are self-signed by the local swtpm CA; demo accepts them.
+    sed -i 's/^require_ek_cert = True/require_ek_cert = False/' /etc/keylime/tenant.conf 2>/dev/null || true
+
+    systemctl daemon-reload
+    systemctl enable keylime_registrar.service keylime_verifier.service 2>/dev/null || true
+    systemctl start keylime_verifier.service 2>/dev/null || true
+    for i in $(seq 1 30); do
+        [ -f /var/lib/keylime/cv_ca/cacert.crt ] && break
+        sleep 2
+    done
+    systemctl start keylime_registrar.service 2>/dev/null || true
+
+    # Publish the CV CA for the agent bootstrap and Hub mTLS trust.
+    install -d -m 755 /var/www/keylime
+    if [ -f /var/lib/keylime/cv_ca/cacert.crt ]; then
+        install -m 644 /var/lib/keylime/cv_ca/cacert.crt /var/www/keylime/cacert.crt
+    fi
+    cat > /etc/httpd/conf.d/keylime-ca.conf <<'KLCA'
+Alias /keylime-ca.crt /var/www/keylime/cacert.crt
+<Directory /var/www/keylime>
+    Require all granted
+    Options -Indexes
+</Directory>
+KLCA
     systemctl reload httpd 2>/dev/null || true
 fi
 

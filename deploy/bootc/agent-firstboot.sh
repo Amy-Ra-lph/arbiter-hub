@@ -25,6 +25,13 @@ IDM_HOST="${IDM_HOSTNAME:?Set IDM_HOSTNAME in config.env}"
 HUB_HOST="${HUB_HOSTNAME:?Set HUB_HOSTNAME in config.env}"
 HUB_API="${HUB_API_URL:-https://${HUB_HOST}}"
 
+# Token-exchange client id created on the IdM node (defined statically in
+# clients.toml there); the SPIFFE demo scripts read it from this file.
+if [ -n "${ARBITER_SPIFFE_CLIENT_ID:-}" ]; then
+    echo "$ARBITER_SPIFFE_CLIENT_ID" > /etc/arbiter-hub/spiffe-client-id
+    chmod 644 /etc/arbiter-hub/spiffe-client-id
+fi
+
 # Step 1: IPA client enrollment
 echo "Enrolling IPA client..."
 echo "$IPA_ADMIN_PASSWORD" | ipa-client-install \
