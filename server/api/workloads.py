@@ -214,6 +214,8 @@ async def delete_workload(
     session: AsyncSession = Depends(get_session),
     caller: CallerIdentity = require_permission("register_workload"),
 ):
+    from server.auth.models import Role
+
     stmt = select(Workload).where(Workload.id == workload_id)
     result = await session.execute(stmt)
     workload = result.scalar_one_or_none()
@@ -228,16 +230,15 @@ async def delete_workload(
     if not check_scope(caller, scope_key):
         raise HTTPException(status_code=404, detail="workload not found")
 
-    # Delete related records first
-    att_stmt = select(AttestationRecord).where(AttestationRecord.workload_id == workload_id)
-    att_result = await session.execute(att_stmt)
-    for att in att_result.scalars():
-        await session.delete(att)
+    if workload.current_state == WorkloadState.REVOKED:
+        if Role.ADMIN.value not in caller.roles:
+            raise HTTPException(
+                status_code=403,
+                detail="deleting a revoked workload requires attestation-admin role",
+            )
 
-    trans_stmt = select(StateTransition).where(StateTransition.workload_id == workload_id)
-    trans_result = await session.execute(trans_stmt)
-    for trans in trans_result.scalars():
-        await session.delete(trans)
+    now = datetime.now(UTC)
+    workload.deleted_at = now
 
     audit = AuditLog(
         actor=caller.principal,
@@ -245,12 +246,11 @@ async def delete_workload(
         action="delete_workload",
         target_type="workload",
         target_id=workload.id,
-        detail={"principal": workload.ipa_principal},
+        detail={"principal": workload.ipa_principal, "soft_delete": True},
     )
     session.add(audit)
-    await session.delete(workload)
     await session.commit()
-    return {"status": "deleted"}
+    return {"status": "deleted", "deleted_at": now.isoformat()}
 
 
 @router.get("/workloads/{workload_id}/transitions")

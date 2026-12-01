@@ -84,6 +84,7 @@ class Workload(Base):
     artifact_digest: Mapped[str | None] = mapped_column(String(128), nullable=True)
     previous_artifact_digest: Mapped[str | None] = mapped_column(String(128), nullable=True)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     attestation_records: Mapped[list["AttestationRecord"]] = relationship(back_populates="workload")
     state_transitions: Mapped[list["StateTransition"]] = relationship(back_populates="workload")
