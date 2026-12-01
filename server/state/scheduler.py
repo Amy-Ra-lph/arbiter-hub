@@ -2,7 +2,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from server.backends.base import BackendRegistry, compute_composite_verdict
 from server.models.db import (
@@ -17,25 +17,41 @@ from server.state.machine import check_stale_workloads, transition
 log = logging.getLogger(__name__)
 
 REATTEST_THRESHOLD = 0.8
+ADVISORY_LOCK_ID = 8400_0001
 
 
 class StalenessScheduler:
-    def __init__(self, interval_seconds: int = 30, registry: BackendRegistry | None = None):
+    def __init__(self, interval_seconds: int = 60, registry: BackendRegistry | None = None):
         self.interval = interval_seconds
         self.registry = registry
         self._task: asyncio.Task | None = None
 
+    async def _run_once(self):
+        async with async_session() as session:
+            result = await session.execute(
+                text(f"SELECT pg_try_advisory_lock({ADVISORY_LOCK_ID})")
+            )
+            acquired = result.scalar()
+            if not acquired:
+                log.debug("Advisory lock not acquired — another node is running the scheduler")
+                return
+            try:
+                reattest_count = await self._proactive_reattest(session)
+                if reattest_count:
+                    log.info("Proactively re-attested %d workloads", reattest_count)
+
+                stale_ids = await check_stale_workloads(session)
+                if stale_ids:
+                    log.info("Transitioned %d workloads to Stale", len(stale_ids))
+            finally:
+                await session.execute(
+                    text(f"SELECT pg_advisory_unlock({ADVISORY_LOCK_ID})")
+                )
+
     async def _run(self):
         while True:
             try:
-                async with async_session() as session:
-                    reattest_count = await self._proactive_reattest(session)
-                    if reattest_count:
-                        log.info("Proactively re-attested %d workloads", reattest_count)
-
-                    stale_ids = await check_stale_workloads(session)
-                    if stale_ids:
-                        log.info("Transitioned %d workloads to Stale", len(stale_ids))
+                await self._run_once()
             except Exception:
                 log.exception("Staleness check failed")
             await asyncio.sleep(self.interval)

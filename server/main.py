@@ -94,7 +94,7 @@ async def lifespan(app: FastAPI):
         )
     app.state.backend_registry = registry
 
-    scheduler = StalenessScheduler(interval_seconds=30, registry=registry)
+    scheduler = StalenessScheduler(interval_seconds=settings.stale_check_interval_seconds, registry=registry)
     scheduler.start()
     app.state.staleness_scheduler = scheduler
 
