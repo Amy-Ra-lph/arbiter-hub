@@ -13,22 +13,19 @@
 set -euo pipefail
 
 AUDIENCE="${1:-https://idm.arbiter.demo/idp}"
-CLIENT_ID="${AHDAPA_CLIENT_ID:-arbiter-hub}"
+# The token-exchange client is created at deploy time and its id recorded here;
+# `arbiter-hub` itself only has client_credentials.
+CLIENT_ID="${AHDAPA_CLIENT_ID:-$(cat /etc/arbiter-hub/spiffe-client-id 2>/dev/null || echo arbiter-hub)}"
 AHDAPA_URL="${AHDAPA_FEDERATION_URL:-https://idm.arbiter.demo/idp/federation/token}"
 SPIRE_SOCKET="${SPIRE_AGENT_SOCKET:-/tmp/spire-agent/public/api.sock}"
 
 # Step 1: Get JWT SVID from SPIRE Agent
-# spire-agent api fetch jwt returns the token on stdout
+# This SPIRE CLI has no `-output json` for `api fetch`; it prints
+# "token(<spiffe-id>):" followed by a tab-indented JWT. Take that line.
 JWT_SVID=$(spire-agent api fetch jwt \
     -audience "$AUDIENCE" \
-    -socketPath "$SPIRE_SOCKET" \
-    -output json 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-svids = data.get('svids', data if isinstance(data, list) else [data])
-if svids:
-    print(svids[0].get('svid', svids[0].get('token', '')))
-" 2>/dev/null)
+    -socketPath "$SPIRE_SOCKET" 2>/dev/null \
+    | awk '/^[[:space:]]*eyJ[A-Za-z0-9_-]*\./ {gsub(/[[:space:]]/, ""); print; exit}')
 
 if [ -z "$JWT_SVID" ]; then
     echo "ERROR: Failed to fetch JWT SVID from SPIRE Agent" >&2
