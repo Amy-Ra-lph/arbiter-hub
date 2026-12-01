@@ -40,13 +40,50 @@ ipa-server-install \
 
 echo "FreeIPA server installed"
 
+# ── ahdapa OAuth2/OIDC deployment ───────────────────────────────────
+# The IPA installer does NOT configure or start ahdapa — it is a separate
+# package. Everything needed to co-deploy it ships in the RPM's own kit at
+# /usr/share/doc/ahdapa/ipa/, which is authoritative.
+if [ ! -f /etc/ahdapa/ahdapa.toml ] && [ -d /usr/share/doc/ahdapa/ipa ]; then
+    echo "Deploying ahdapa from the packaged IPA kit..."
+    AHDAPA_KIT="/usr/share/doc/ahdapa/ipa"
+
+    # 1. Config: substitute the kit's example hostname/realm
+    install -d -m 755 /etc/ahdapa
+    # The kit tells you to replace "ipa.example.com" and "EXAMPLE.COM"; the
+    # Directory Server socket path also uses the dash form (EXAMPLE-COM).
+    sed -e "s|ipa.example.com|${HOSTNAME}|g" \
+        -e "s|ipa\.${IPA_DOMAIN}|${HOSTNAME}|g" \
+        -e "s|EXAMPLE-COM|${IPA_REALM//./-}|g" \
+        -e "s|EXAMPLE.COM|${IPA_REALM}|g" \
+        "$AHDAPA_KIT/ahdapa.toml" > /etc/ahdapa/ahdapa.toml
+    # ahdapa runs as User=ahdapa; the packaged template is 0644 and holds no
+    # secrets (client secrets live in clients.toml, which stays 0640 ahdapa).
+    chmod 644 /etc/ahdapa/ahdapa.toml
+
+    # 2. GSSAPI initiator config — shares IPA's httpd keytab
+    install -m 644 "$AHDAPA_KIT/ahdapa-gssproxy.conf" /etc/gssproxy/20-ahdapa.conf
+    systemctl restart gssproxy 2>/dev/null || true
+
+    # 3. Apache reverse proxy for /idp/
+    install -m 644 "$AHDAPA_KIT/ipa-idp-proxy.conf" /etc/httpd/conf.d/ipa-idp-proxy.conf
+
+    # 4. Runtime directories (/var/lib/ahdapa, /run/ahdapa setgid apache)
+    systemd-tmpfiles --create ahdapa.conf 2>/dev/null || systemd-tmpfiles --create /usr/lib/tmpfiles.d/ahdapa.conf 2>/dev/null || true
+
+    # 5. Start the service
+    systemctl enable ahdapa 2>/dev/null || true
+    systemctl restart ahdapa 2>/dev/null || true
+    systemctl reload httpd 2>/dev/null || true
+fi
+
 # ── ahdapa OAuth2/OIDC Configuration ────────────────────────────────
 if command -v ahdapactl &>/dev/null; then
     echo "Configuring ahdapa OIDC provider..."
 
-    # Wait for ahdapa to be running (IPA installer enables it)
+    # Wait for the ahdapa service (it is NOT managed by ipactl)
     for i in $(seq 1 30); do
-        ipactl status 2>/dev/null | grep -q "ahdapa Service: RUNNING" && break
+        systemctl is-active --quiet ahdapa && break
         sleep 2
     done
 
