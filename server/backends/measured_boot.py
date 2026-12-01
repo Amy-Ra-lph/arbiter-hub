@@ -1,12 +1,13 @@
-"""Measured boot attestation backend for bootc sealed images.
+"""Measured boot policy cross-check for bootc sealed images.
 
-Evaluates PCR 11 (UKI + systemd-pcrphase) against expected values
-stored in workload metadata. Uses Keylime verifier API to fetch
-measured boot event logs and PCR banks.
+Cross-checks Keylime tpm_policy (configured PCR reference state) against
+expected values in workload metadata. This is a consistency check between
+two configured reference states — it does NOT independently read TPM
+quotes. Keylime's own attestation loop is what validates actual PCR values.
 
-Phase A: PCR 11 validation against pre-calculated UKI .pcrsig values.
+Phase A: PCR 11 policy cross-check against UKI .pcrsig values.
 Phase B (future): composefs digest cross-reference with cosign.
-Phase C (future): build pipeline .pcrsig extraction.
+Phase C (future): live PCR quote comparison (requires Keylime quote API).
 """
 
 import hashlib
@@ -97,6 +98,7 @@ class MeasuredBootBackend:
 
                 evidence = {
                     "agent_id": agent_id,
+                    "source": "Keylime tpm_policy (configured reference state, not live TPM quote)",
                     "pcr11": actual_pcr11,
                     "expected_pcr11": expected_pcr11,
                     "composefs_digest": composefs_digest,
@@ -106,7 +108,11 @@ class MeasuredBootBackend:
                 verdict = self._evaluate_pcr11(actual_pcr11, expected_pcr11)
 
                 if composefs_digest and bootc_image_ref:
-                    evidence["composefs_verified"] = True
+                    evidence["composefs_verified"] = False
+                    evidence["composefs_note"] = (
+                        "composefs digest present but not independently verified — "
+                        "requires cosign cross-reference (Phase B)"
+                    )
 
                 evidence_hash = hashlib.sha256(
                     json.dumps(evidence, sort_keys=True).encode()
@@ -129,11 +135,11 @@ class MeasuredBootBackend:
             )
 
     def _extract_pcr_values(self, verifier_results: dict) -> dict:
-        """Extract PCR values from Keylime verifier agent data.
+        """Extract PCR reference values from Keylime tpm_policy (configured state).
 
-        Keylime stores PCR banks in the tpm_policy or the attestation
-        quote results. The exact structure depends on the verifier version
-        and whether measured boot is enabled.
+        NOTE: This reads the configured reference state, not actual TPM quotes.
+        A match means the policy is consistent with workload metadata, not that
+        the TPM measured these values at boot.
         """
         pcrs: dict = {}
         tpm_policy = verifier_results.get("tpm_policy", "")
