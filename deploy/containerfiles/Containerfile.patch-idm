@@ -1,0 +1,19 @@
+# Patch layer for arbiter IdM bootc image
+# No server code changes affect IdM — this patches ahdapa config tooling only
+#
+# Build from repo root (fix/assessment-response branch):
+#   podman build -t quay.io/rhel-security/arbiter-hub-idm:patched \
+#     -f deploy/containerfiles/Containerfile.patch-idm .
+#
+# Then on idm node:
+#   bootc switch quay.io/rhel-security/arbiter-hub-idm:patched
+#   systemctl reboot
+ARG BASE_IMAGE=quay.io/rhel-security/arbiter-hub-idm:latest
+FROM ${BASE_IMAGE}
+
+# Updated playbooks with path fixes + OAuth2 client registration
+RUN mkdir -p /opt/arbiter-hub/idm-ci/playbooks/arbiter/templates
+COPY idm-ci/playbooks/arbiter/ahdapa-configure.yaml /opt/arbiter-hub/idm-ci/playbooks/arbiter/
+COPY idm-ci/playbooks/arbiter/oidc-configure.yaml /opt/arbiter-hub/idm-ci/playbooks/arbiter/
+COPY idm-ci/playbooks/arbiter/templates/ahdapa-arbiter-clients.toml.j2 \
+     /opt/arbiter-hub/idm-ci/playbooks/arbiter/templates/
