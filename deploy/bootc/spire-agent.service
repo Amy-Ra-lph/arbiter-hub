@@ -1,6 +1,9 @@
 [Unit]
 Description=SPIRE Agent
-After=network-online.target arbiter-agent-firstboot.service
+# Do NOT order after arbiter-agent-firstboot.service: firstboot calls
+# `systemctl enable --now spire-agent`, which deadlocks if the agent is
+# ordered after the very unit waiting on it.
+After=network-online.target
 Wants=network-online.target
 
 [Service]

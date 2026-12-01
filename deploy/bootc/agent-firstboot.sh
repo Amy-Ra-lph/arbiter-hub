@@ -43,14 +43,33 @@ REGISTRAR_IP="${IDM_HOST}"
 KEYLIME_CONF="/etc/keylime/agent.conf"
 
 if [ -f "$KEYLIME_CONF" ]; then
-    sed -i "s|^registrar_ip.*|registrar_ip = ${REGISTRAR_IP}|" "$KEYLIME_CONF"
+    # registrar_ip must be a quoted TOML string — an unquoted hostname is a
+    # parser error ("invalid TOML value").
+    if grep -q '^registrar_ip' "$KEYLIME_CONF"; then
+        sed -i "s|^registrar_ip.*|registrar_ip = \"${REGISTRAR_IP}\"|" "$KEYLIME_CONF"
+    else
+        printf 'registrar_ip = "%s"\n' "$REGISTRAR_IP" >> "$KEYLIME_CONF"
+    fi
 fi
 
 # swtpm socket for virtual TPM (lab/demo — production uses hardware TPM)
-if [ -S /var/run/swtpm-sock ] || command -v swtpm &>/dev/null; then
+# No /dev/tpm* here, so the agent must be pointed at swtpm over TCP.
+if command -v swtpm &>/dev/null; then
     echo "Virtual TPM detected, configuring swtpm..."
-    mkdir -p /var/lib/swtpm-localca
-    swtpm_setup --tpmstate /var/lib/swtpm-localca --tpm2 --createek --create-ek-cert --create-platform-cert 2>/dev/null || true
+    TPMSTATE=/var/lib/swtpm-agent
+    mkdir -p "$TPMSTATE"
+
+    # Fedora 44 SELinux denies systemd exec of swtpm_exec_t (203/EXEC).
+    # A copy labelled bin_t runs. Tracked as a Fedora policy bug, not a repo bug.
+    SWTPM_BIN=/usr/bin/swtpm
+    if cp /usr/bin/swtpm /var/lib/swtpm-bin 2>/dev/null; then
+        chmod 755 /var/lib/swtpm-bin
+        chcon -t bin_t /var/lib/swtpm-bin 2>/dev/null || true
+        SWTPM_BIN=/var/lib/swtpm-bin
+    fi
+
+    swtpm_setup --tpmstate "$TPMSTATE" --tpm2 --createek --create-ek-cert \
+        --create-platform-cert 2>/dev/null || true
 
     cat > /etc/systemd/system/swtpm-agent.service <<SWTPM
 [Unit]
@@ -59,8 +78,9 @@ Before=keylime_agent.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/swtpm socket --tpmstate dir=/var/lib/swtpm-localca --tpm2 --ctrl type=tcp,port=2322 --server type=tcp,port=2321
+ExecStart=${SWTPM_BIN} socket --tpmstate dir=${TPMSTATE} --tpm2 --ctrl type=tcp,port=2322 --server type=tcp,port=2321 --flags startup-clear,not-need-init
 Restart=on-failure
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
@@ -69,6 +89,18 @@ SWTPM
     systemctl enable --now swtpm-agent
 fi
 
+# TCTI drop-in: without this the agent panics creating a TPM context.
+mkdir -p /etc/systemd/system/keylime_agent.service.d
+cat > /etc/systemd/system/keylime_agent.service.d/tcti.conf <<TCTI
+[Unit]
+After=swtpm-agent.service
+Wants=swtpm-agent.service
+
+[Service]
+Environment="TCTI=swtpm:host=127.0.0.1,port=2321"
+Environment="TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321"
+TCTI
+systemctl daemon-reload
 systemctl enable --now keylime_agent
 
 # Step 3: Falco configuration
@@ -87,14 +119,25 @@ SPIRE_CONF="/etc/spire/agent/agent.conf"
 if [ -f "$SPIRE_CONF" ]; then
     sed -i "s|__SPIRE_SERVER__|${SPIRE_SERVER}|" "$SPIRE_CONF"
 
-    # Fetch bootstrap cert from SPIRE server (via scp or pre-staged)
+    # Fetch bootstrap cert from SPIRE server
     if [ -n "${SPIRE_JOIN_TOKEN:-}" ]; then
-        # Try to fetch bundle from attestation node
-        scp -o StrictHostKeyChecking=no "root@${SPIRE_SERVER}:/etc/arbiter/spire/bundle.crt" \
-            /var/lib/spire/agent/bootstrap.crt 2>/dev/null || {
-            echo "Could not fetch SPIRE bundle — using IPA CA as fallback"
-            cp /etc/ipa/ca.crt /var/lib/spire/agent/bootstrap.crt 2>/dev/null || true
-        }
+        # hub-firstboot serves the bundle at https://<hub>/spire-bundle.crt.
+        # The hub's TLS cert is IPA-issued, so /etc/ipa/ca.crt is the correct
+        # trust anchor. The previous scp failed (no root SSH trust) and then
+        # silently substituted /etc/ipa/ca.crt as the SPIRE bundle, which is a
+        # different CA — the agent could never attest.
+        echo "Fetching SPIRE trust bundle over HTTPS..."
+        for i in $(seq 1 10); do
+            curl -sf --cacert /etc/ipa/ca.crt \
+                "https://${SPIRE_SERVER}/spire-bundle.crt" \
+                -o /var/lib/spire/agent/bootstrap.crt && break
+            sleep 5
+        done
+        if [ ! -s /var/lib/spire/agent/bootstrap.crt ]; then
+            echo "ERROR: could not fetch SPIRE bundle from https://${SPIRE_SERVER}/spire-bundle.crt"
+            echo "       refusing to fall back to the IPA CA — it cannot sign SPIRE SVIDs"
+            exit 1
+        fi
         chown spire:spire /var/lib/spire/agent/bootstrap.crt 2>/dev/null || true
 
         # Write join token to agent service override
@@ -121,13 +164,23 @@ chmod 600 /root/.ssh/id_canary
 
 # Step 5: Demo workload containers
 echo "Starting demo workload containers..."
-podman run -d --name governed-agent \
-    --restart=always \
-    -e HUB_API="${HUB_API}" \
-    -e AGENT_NAME="governed-${HOSTNAME}" \
-    -v /opt/demo/agents:/app:ro,Z \
-    docker.io/library/python:3.12-slim \
-    python3 /app/governed_agent.py 2>/dev/null || echo "governed-agent container may already exist"
+# demo/agents ships in the image at /opt/demo/agents (agent Containerfile).
+# The previous version swallowed every error, so a missing directory or a
+# failed pull looked like "container may already exist".
+if [ ! -d /opt/demo/agents ]; then
+    echo "ERROR: /opt/demo/agents missing from image — governed-agent not started"
+elif podman container exists governed-agent; then
+    echo "governed-agent container already exists"
+else
+    podman run -d --name governed-agent \
+        --restart=always \
+        -e HUB_API="${HUB_API}" \
+        -e AGENT_NAME="governed-${HOSTNAME}" \
+        -v /opt/demo/agents:/app:ro,Z \
+        docker.io/library/python:3.12-slim \
+        python3 /app/governed_agent.py \
+        || echo "ERROR: governed-agent failed to start — inspect: podman logs governed-agent"
+fi
 
 # Step 6: Authenticate to Hub API
 # Auth cascade: Kerberos SPNEGO (IPA keytab) → password fallback
