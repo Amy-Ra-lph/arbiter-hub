@@ -14,7 +14,7 @@ from server.models.db import AttestationVerdict, Workload
 log = logging.getLogger(__name__)
 
 
-class TrusteeBackend:
+class MockAttestationBackend:
     def __init__(self, trustee_url: str, ca_cert: str = "", timeout: float = 10.0):
         self._url = trustee_url.rstrip("/")
         self._ca_cert = ca_cert
@@ -34,7 +34,7 @@ class TrusteeBackend:
         if not evidence:
             return AttestationResult(
                 verdict=AttestationVerdict.ERROR,
-                backend="trustee",
+                backend="mock_attestation",
                 evidence_hash="",
                 detail={"error": "no tee_evidence in workload metadata"},
             )
@@ -52,21 +52,21 @@ class TrusteeBackend:
                 if data.get("attestation_pass", False):
                     return AttestationResult(
                         verdict=AttestationVerdict.PASS,
-                        backend="trustee",
+                        backend="mock_attestation",
                         evidence_hash=eh,
                         detail=data,
                     )
                 else:
                     return AttestationResult(
                         verdict=AttestationVerdict.FAIL,
-                        backend="trustee",
+                        backend="mock_attestation",
                         evidence_hash=eh,
                         detail=data,
                     )
         except httpx.HTTPError as e:
             return AttestationResult(
                 verdict=AttestationVerdict.UNAVAILABLE,
-                backend="trustee",
+                backend="mock_attestation",
                 evidence_hash="",
                 detail={"error": str(e)},
             )
@@ -82,13 +82,13 @@ class TrusteeBackend:
                     },
                 )
                 resp.raise_for_status()
-                return EnrollResult(success=True, backend="trustee", detail=resp.json())
+                return EnrollResult(success=True, backend="mock_attestation", detail=resp.json())
         except httpx.HTTPError as e:
-            return EnrollResult(success=False, backend="trustee", detail={"error": str(e)})
+            return EnrollResult(success=False, backend="mock_attestation", detail={"error": str(e)})
 
     async def revoke(self, workload: Workload) -> RevokeResult:
         return RevokeResult(
-            success=True, backend="trustee", detail={"note": "trustee has no revocation API"}
+            success=True, backend="mock_attestation", detail={"note": "trustee has no revocation API"}
         )
 
     async def health(self) -> BackendHealth:
@@ -98,14 +98,14 @@ class TrusteeBackend:
                 resp.raise_for_status()
                 return BackendHealth(
                     healthy=True,
-                    backend="trustee",
+                    backend="mock_attestation",
                     last_check=datetime.now(UTC),
                     detail="reachable",
                 )
         except Exception as e:
             return BackendHealth(
                 healthy=False,
-                backend="trustee",
+                backend="mock_attestation",
                 last_check=datetime.now(UTC),
                 detail=str(e),
             )

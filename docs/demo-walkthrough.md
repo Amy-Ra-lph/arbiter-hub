@@ -436,7 +436,7 @@ Login with IPA credentials. The UI shows:
 | **enforcement-mcp** | SELinux/fapolicyd policy enforcement via MCP |
 | **OpenShell** | Sandboxed agent runtime with GSSAPI auth |
 | **Trust Tiers** | Graduated sandbox policies (sovereign/verified/untrusted) |
-| **Mock KBS** | Trustee-compatible key broker for secret-gating |
+| **Mock KBS** | Demo stub key broker for secret-gating (not a real Trustee integration) |
 | **OCSF Bridge** | Security events normalized for SIEM consumption |
 | **Exfil Receiver** | Canary detection for data exfiltration attempts |
 

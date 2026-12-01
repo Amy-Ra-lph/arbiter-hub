@@ -5,12 +5,12 @@ import pytest
 from server.backends.base import AttestationBackend
 from server.backends.cosign import CosignBackend
 from server.backends.rekor import RekorBackend
-from server.backends.trustee import TrusteeBackend
+from server.backends.mock_attestation import MockAttestationBackend
 from server.models.db import AttestationVerdict
 
 
-def test_trustee_implements_protocol():
-    tb = TrusteeBackend(trustee_url="https://localhost:8085", ca_cert="/path/to/ca.pem")
+def test_mock_attestation_implements_protocol():
+    tb = MockAttestationBackend(trustee_url="https://localhost:8085", ca_cert="/path/to/ca.pem")
     assert isinstance(tb, AttestationBackend)
 
 
@@ -25,11 +25,11 @@ def test_rekor_implements_protocol():
 
 
 @pytest.mark.asyncio
-async def test_trustee_health_unreachable():
-    tb = TrusteeBackend(trustee_url="https://unreachable:8085", ca_cert="/path/to/ca.pem")
+async def test_mock_attestation_health_unreachable():
+    tb = MockAttestationBackend(trustee_url="https://unreachable:8085", ca_cert="/path/to/ca.pem")
     health = await tb.health()
     assert health.healthy is False
-    assert health.backend == "trustee"
+    assert health.backend == "mock_attestation"
 
 
 @pytest.mark.asyncio

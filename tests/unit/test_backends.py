@@ -228,26 +228,23 @@ def test_keylime_registrar_verifies_tls():
     mock_create.assert_called_once_with(cafile="/path/to/ca.pem")
 
 
-def test_trustee_verifies_tls():
-    """Trustee adapter must not disable TLS verification."""
-    from server.backends.trustee import TrusteeBackend
+def test_mock_attestation_verifies_tls():
+    """Mock attestation adapter must not disable TLS verification."""
+    from server.backends.mock_attestation import MockAttestationBackend
 
-    tb = TrusteeBackend(
+    tb = MockAttestationBackend(
         trustee_url="https://trustee.test:8080",
         ca_cert="/path/to/ca.pem",
     )
-    # Build a client and check verify is not False
-    # TrusteeBackend should accept ca_cert parameter
     assert hasattr(tb, "_ca_cert")
     assert tb._ca_cert == "/path/to/ca.pem"
 
 
 def test_incomplete_tls_config_fails_startup():
-    """Configuring a Trustee HTTPS URL without CA cert raises at startup."""
-    from server.backends.trustee import TrusteeBackend
+    """Configuring an HTTPS URL without CA cert raises at startup."""
+    from server.backends.mock_attestation import MockAttestationBackend
 
     with pytest.raises((ValueError, SystemExit)):
-        TrusteeBackend(
+        MockAttestationBackend(
             trustee_url="https://trustee.test:8080",
-            # no ca_cert — should fail for HTTPS
         )

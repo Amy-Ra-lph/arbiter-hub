@@ -56,6 +56,7 @@ class BackendType(enum.StrEnum):
     REKOR = "rekor"
     FALCO = "falco"
     MEASURED_BOOT = "measured_boot"
+    MOCK_ATTESTATION = "mock_attestation"
 
 
 class Base(DeclarativeBase):
