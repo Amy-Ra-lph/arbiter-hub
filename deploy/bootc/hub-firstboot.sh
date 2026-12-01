@@ -27,7 +27,9 @@ WEBHOOK_SECRET="${WEBHOOK_SECRET:-$(python3 -c 'import secrets; print(secrets.to
 ARBITER_SERVICE_PASSWORD="${ARBITER_SERVICE_PASSWORD:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 API_PORT="${API_PORT:-8400}"
 MCP_PORT="${MCP_PORT:-8401}"
-UI_PORT="${UI_PORT:-8402}"
+# Must match the port published by deploy/quadlet/arbiter-hub-ui.container
+# (PublishPort=8080:8080); nginx proxies location / here.
+UI_PORT="${UI_PORT:-8080}"
 EDA_PORT="${EDA_PORT:-5001}"
 
 # Step 1: IPA client enrollment
@@ -57,15 +59,22 @@ ipa-getcert request \
 # Allows agents to authenticate with host keytab instead of shared password
 echo "Configuring Kerberos service authentication..."
 SPNEGO_KEYTAB="/etc/arbiter-hub/http.keytab"
-if command -v ipa &>/dev/null && klist -s 2>/dev/null; then
+SPNEGO_AVAILABLE=false
+if command -v ipa &>/dev/null; then
+    # Acquire an admin ticket FIRST. The old ordering checked `klist -s` before
+    # any kinit, which on a fresh host is always false, so this branch never ran.
     echo "$IPA_ADMIN_PASSWORD" | kinit admin 2>/dev/null || true
-    ipa service-add "HTTP/$HOSTNAME" 2>/dev/null || echo "HTTP service principal may already exist"
-    ipa-getkeytab -s "$IDM_HOST" -p "HTTP/$HOSTNAME" -k "$SPNEGO_KEYTAB" 2>/dev/null || true
-    chmod 640 "$SPNEGO_KEYTAB"
-    SPNEGO_AVAILABLE=true
-else
-    echo "IPA CLI not available — SPNEGO disabled, password auth only"
-    SPNEGO_AVAILABLE=false
+    if klist -s 2>/dev/null; then
+        ipa service-add "HTTP/$HOSTNAME" 2>/dev/null || echo "HTTP service principal may already exist"
+        ipa-getkeytab -s "$IDM_HOST" -p "HTTP/$HOSTNAME" -k "$SPNEGO_KEYTAB" 2>/dev/null || true
+        if [ -s "$SPNEGO_KEYTAB" ]; then
+            chmod 640 "$SPNEGO_KEYTAB"
+            SPNEGO_AVAILABLE=true
+        fi
+    fi
+fi
+if [ "$SPNEGO_AVAILABLE" = false ]; then
+    echo "SPNEGO unavailable — password auth only"
 fi
 
 # Step 4: nginx config from template
@@ -111,6 +120,15 @@ ${SPNEGO_ENV}
 ${SPNEGO_MOUNT}
 DROPIN
 
+# Step 5b: Podman secrets referenced by the quadlets
+# arbiter-hub-db/-api mount these as Secret=...; nothing else creates them, and
+# without them the units fail with "no secret with name or id".
+echo "Creating podman secrets..."
+podman secret inspect arbiter-hub-db-password >/dev/null 2>&1 \
+    || printf '%s' "$DB_PASSWORD" | podman secret create arbiter-hub-db-password -
+podman secret inspect arbiter-hub-admin-password >/dev/null 2>&1 \
+    || printf '%s' "$ARBITER_SERVICE_PASSWORD" | podman secret create arbiter-hub-admin-password -
+
 # Step 6: Start quadlet containers
 echo "Starting containers..."
 systemctl daemon-reload
@@ -122,14 +140,28 @@ for i in $(seq 1 30); do
     sleep 2
 done
 
+# Step 6b: Database migrations
+# The image ships alembic but nothing runs it; without this every table-backed
+# route fails with "relation ... does not exist" while /health still returns 200.
+echo "Applying database migrations..."
+podman exec -e ALEMBIC_DB_PASSWORD="$DB_PASSWORD" arbiter-hub-api \
+    alembic upgrade head || echo "WARNING: alembic upgrade failed — check API logs"
+
 # Step 7: EDA controller
 echo "Configuring EDA controller..."
 mkdir -p /etc/arbiter
 echo "$WEBHOOK_SECRET" > /etc/arbiter/webhook-secret
 chmod 600 /etc/arbiter/webhook-secret
 
-# EDA inventory with resolved values
-cat > /opt/arbiter-eda/inventory/hosts.yml <<EDAINV
+# EDA inventory with resolved values.
+# /opt is a read-only composefs mount on bootc, so the generated inventory lives
+# in /var/lib and is handed to ansible-rulebook explicitly.
+EDA_INVENTORY_DIR="/var/lib/arbiter-eda/inventory"
+mkdir -p "$EDA_INVENTORY_DIR"
+if [ -d /opt/arbiter-eda/inventory ]; then
+    cp -an /opt/arbiter-eda/inventory/. "$EDA_INVENTORY_DIR/" 2>/dev/null || true
+fi
+cat > "$EDA_INVENTORY_DIR/hosts.yml" <<EDAINV
 ---
 all:
   vars:
@@ -146,7 +178,7 @@ all:
         ${AGENT_HOSTNAME:-agent}:
           ansible_host: ${AGENT_IP:-127.0.0.1}
 EDAINV
-chmod 600 /opt/arbiter-eda/inventory/hosts.yml
+chmod 600 "$EDA_INVENTORY_DIR/hosts.yml"
 
 # EDA systemd unit
 cat > /etc/systemd/system/arbiter-eda.service <<EDASVC
@@ -159,7 +191,7 @@ Wants=network-online.target
 Type=simple
 ExecStart=/usr/local/bin/ansible-rulebook \
   --rulebook /opt/arbiter-eda/rulebooks/attestation.yml \
-  --inventory /opt/arbiter-eda/inventory/hosts.yml \
+  --inventory /var/lib/arbiter-eda/inventory/hosts.yml \
   --source-dir /opt/arbiter-eda/plugins/event_source
 WorkingDirectory=/opt/arbiter-eda
 Environment=ARBITER_WEBHOOK_SECRET=${WEBHOOK_SECRET}
@@ -185,9 +217,13 @@ for i in $(seq 1 10); do
 done
 echo "Webhook registration: HTTP $HTTP"
 
-# Step 9: SPIRE server post-start
-echo "Waiting for SPIRE server..."
-for i in $(seq 1 30); do
+# Step 9: SPIRE server
+# The unit is enabled in the image but firstboot must ensure it is actually
+# running; otherwise the health wait below expires and all workload
+# registration is silently skipped.
+echo "Starting SPIRE server..."
+systemctl enable --now spire-server 2>/dev/null || true
+for i in $(seq 1 60); do
     spire-server healthcheck -socketPath /tmp/spire-server/private/api.sock 2>/dev/null && break
     sleep 2
 done
@@ -195,26 +231,65 @@ done
 if spire-server healthcheck -socketPath /tmp/spire-server/private/api.sock 2>/dev/null; then
     echo "SPIRE server healthy"
 
-    # Export trust bundle for agent nodes
-    mkdir -p /etc/arbiter/spire
+    # Export trust bundle for agent nodes and serve it for HTTPS bootstrap
+    # (agent-firstboot fetches /spire-bundle.crt; scp between VMs has no trust).
+    mkdir -p /etc/arbiter/spire /var/www/spire
     spire-server bundle show -socketPath /tmp/spire-server/private/api.sock \
         > /etc/arbiter/spire/bundle.crt 2>/dev/null
     chmod 644 /etc/arbiter/spire/bundle.crt
+    # Filename must match the nginx location (location = /spire-bundle.crt)
+    # and the agent's fetch URL.
+    cp /etc/arbiter/spire/bundle.crt /var/www/spire/spire-bundle.crt
+    chmod 644 /var/www/spire/spire-bundle.crt
 
-    # Export JWKS for ahdapa federation (JWT SVID verification)
+    # Export JWKS for ahdapa federation (JWT SVID verification).
+    # SPIRE 1.11 dropped `bundle show -format jwks` (pem|spiffe only), so build
+    # the JWKS from the SPKI keys in the JSON bundle.
     spire-server bundle show -socketPath /tmp/spire-server/private/api.sock \
-        -format jwks > /etc/arbiter/spire/jwks.json 2>/dev/null
-    chmod 644 /etc/arbiter/spire/jwks.json
+        -output json > /etc/arbiter/spire/bundle.json 2>/dev/null || true
+    chmod 644 /etc/arbiter/spire/bundle.json
+    mkdir -p /var/www/spire/.well-known
+    python3 - /etc/arbiter/spire/bundle.json /var/www/spire/.well-known/spire-jwks.json <<'PY' \
+        || echo "WARNING: JWKS generation failed — ahdapa federation will not work"
+import base64, hashlib, json, sys
 
-    # Serve JWKS via nginx for ahdapa federation
-    mkdir -p /usr/share/nginx/html/.well-known
-    cp /etc/arbiter/spire/jwks.json /usr/share/nginx/html/.well-known/spire-jwks.json
-    cat > /etc/nginx/conf.d/spire-jwks.conf <<SPNGINX
-location /.well-known/spire-jwks.json {
-    root /usr/share/nginx/html;
-    default_type application/json;
-}
-SPNGINX
+src, dst = sys.argv[1], sys.argv[2]
+data = json.load(open(src))
+auths = data.get("jwt_authorities") or data.get("bundle", {}).get("jwt_authorities") or []
+
+def b64url(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+def spki_to_jwk(der):
+    """Minimal SPKI parser: EC P-256/P-384 only (SPIRE's default key type)."""
+    # 3 42 00 04 || X || Y  at the tail of an EC SPKI structure
+    if len(der) == 91 and der[26] == 0x04:       # P-256
+        crv, x, y = "P-256", der[-64:-32], der[-32:]
+    elif len(der) == 120 and der[23] == 0x04:    # P-384
+        crv, x, y = "P-384", der[-96:-48], der[-48:]
+    else:
+        raise ValueError(f"unsupported SPKI length {len(der)} (expected EC key)")
+    return {"crv": crv, "kty": "EC", "x": b64url(x), "y": b64url(y)}
+
+keys = []
+for a in auths:
+    der = base64.b64decode(a.get("public_key", ""))
+    jwk = spki_to_jwk(der)
+    # RFC 7638 thumbprint — SPIRE publishes this as the kid
+    canon = json.dumps({"crv": jwk["crv"], "kty": "EC", "x": jwk["x"], "y": jwk["y"]},
+                       separators=(",", ":"), sort_keys=True)
+    jwk["kid"] = b64url(hashlib.sha256(canon.encode()).digest())
+    jwk["use"] = "sig"
+    jwk["alg"] = "ES256" if jwk["crv"] == "P-256" else "ES384"
+    keys.append(jwk)
+
+json.dump({"keys": keys}, open(dst, "w"), indent=2)
+print(f"JWKS written: {len(keys)} key(s)")
+PY
+    cp /var/www/spire/.well-known/spire-jwks.json /etc/arbiter/spire/jwks.json 2>/dev/null || true
+    chmod 644 /var/www/spire/.well-known/spire-jwks.json 2>/dev/null || true
+
+    # JWKS/bundle locations are declared in nginx-arbiter-hub.conf.template
     systemctl reload nginx 2>/dev/null || true
 
     # Pre-register workload entries
@@ -243,15 +318,16 @@ SPNGINX
     echo "$IPA_ADMIN_PASSWORD" | kinit admin 2>/dev/null || true
     JWKS_URL="https://${HOSTNAME}/.well-known/spire-jwks.json"
 
-    # Create ahdapa federation policy via API (after Hub API is up)
+    # Create ahdapa federation policy via API. ahdapa runs on the IdM node, not
+    # here — hitting https://localhost/idp always failed before this fix.
     curl -sk -b /tmp/ahdapa-firstboot-cookies \
-        https://localhost/idp/api/auth/login \
+        "https://${IDM_HOST}/idp/api/auth/login" \
         -H "Content-Type: application/json" \
         -d "{\"username\":\"admin\",\"password\":\"${IPA_ADMIN_PASSWORD}\"}" \
         -c /tmp/ahdapa-firstboot-cookies 2>/dev/null
 
     curl -sk -b /tmp/ahdapa-firstboot-cookies \
-        https://localhost/idp/api/admin/federation/policies \
+        "https://${IDM_HOST}/idp/api/admin/federation/policies" \
         -H "Content-Type: application/json" \
         -d "{
             \"name\": \"spire-arbiter-demo\",

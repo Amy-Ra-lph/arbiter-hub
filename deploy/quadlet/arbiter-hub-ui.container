@@ -3,11 +3,14 @@ Description=Arbiter Hub UI (nginx + React SPA)
 After=arbiter-hub-api.container
 
 [Container]
-Image=localhost/arbiter-hub-ui:http-only
+# Built and published by CI; localhost/arbiter-hub-ui:http-only is never built
+# by the bootc images, so the unit failed with an image-not-found error.
+Image=quay.io/rhel-security/arbiter-hub-ui:latest
 ContainerName=arbiter-hub-ui
 Network=arbiter-hub.network
 PublishPort=8080:8080
-Volume=/opt/arbiter-hub/ui:/opt/app-root/src:ro,z
+# No host bind mount: /opt/arbiter-hub/ui does not exist on bootc and the UI is
+# baked into the image. Keep nginx's UI_PORT (default 8080) in sync with this.
 SecurityLabelDisable=true
 
 [Service]

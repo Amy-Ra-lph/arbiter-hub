@@ -6,7 +6,9 @@ After=arbiter-hub.network
 StartLimitIntervalSec=0
 
 [Container]
-Image=registry.redhat.io/rhel10/postgresql-16:latest
+# Public, anonymously pullable image with the same POSTGRESQL_* env contract.
+# registry.redhat.io requires a pull secret, and nothing in firstboot logs in.
+Image=quay.io/sclorg/postgresql-16-c9s:latest
 ContainerName=arbiter-hub-db
 Network=arbiter-hub.network
 Volume=arbiter-hub-db.volume:/var/lib/pgsql/data:Z,U

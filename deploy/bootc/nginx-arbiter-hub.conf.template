@@ -2,8 +2,10 @@ server {
     listen 443 ssl;
     server_name __HOSTNAME__;
 
-    ssl_certificate     /etc/pki/arbiter/server.crt;
-    ssl_certificate_key /etc/pki/arbiter/server.key;
+    # certmonger (hub-firstboot Step 2) writes the IPA-issued cert here.
+    # Keep these paths in sync with hub-firstboot.sh:47-50.
+    ssl_certificate     /etc/pki/arbiter-hub/server.crt;
+    ssl_certificate_key /etc/pki/arbiter-hub/server.key;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
     location /api/ {
@@ -12,6 +14,21 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # SPIRE trust bundle for agent bootstrap (see agent-firstboot.sh Step 4).
+    # Served from /var/www/spire because /usr/share is read-only on bootc.
+    location = /spire-bundle.crt {
+        root /var/www/spire;
+        default_type application/x-pem-file;
+        add_header Cache-Control "no-store";
+    }
+
+    # JWKS for ahdapa SPIFFE federation (generated in hub-firstboot Step 9).
+    location = /.well-known/spire-jwks.json {
+        root /var/www/spire;
+        default_type application/json;
+        add_header Cache-Control "no-store";
     }
 
     location /mcp/ {
