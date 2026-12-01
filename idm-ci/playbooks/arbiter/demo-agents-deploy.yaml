@@ -96,6 +96,32 @@
         dest: /root/.kube/config
         mode: "0600"
 
+    # --- Container-mode governed agent (preferred on bootc) ---
+
+    - name: Pull governed-agent container image
+      containers.podman.podman_image:
+        name: "{{ governed_agent_image | default('quay.io/rhel-security/arbiter-governed-agent:latest') }}"
+      when: use_container_agents | default(false) | bool
+
+    - name: Run governed-agent container
+      containers.podman.podman_container:
+        name: governed-agent
+        image: "{{ governed_agent_image | default('quay.io/rhel-security/arbiter-governed-agent:latest') }}"
+        state: started
+        restart_policy: always
+        command:
+          - "--client-id"
+          - "{{ arbiter_oidc_client_id | default('arbiter-hub') }}"
+          - "--client-secret"
+          - "{{ arbiter_oidc_client_secret }}"
+          - "--hub-url"
+          - "http://hub.arbiter.demo:8400"
+          - "--idp-url"
+          - "https://idm.arbiter.demo/idp"
+          - "--loop"
+          - "30"
+      when: use_container_agents | default(false) | bool
+
     - name: Display canary status
       ansible.builtin.debug:
         msg: >-
