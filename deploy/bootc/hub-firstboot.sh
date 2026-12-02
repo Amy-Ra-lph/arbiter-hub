@@ -112,8 +112,29 @@ Environment=ARBITER_SPNEGO_KEYTAB=/etc/arbiter-hub/http.keytab
 Environment=ARBITER_SPNEGO_PRINCIPAL=HTTP/$HOSTNAME"
 fi
 
+# Step 5a: OIDC resource-server auth + IPA CA trust bundle
+# New code is fail-closed: it refuses to start without ARBITER_AUTH_MODE.
+# Minimal UBI has no update-ca-trust, so build a combined CA (system + IPA CA)
+# and point httpx at it via SSL_CERT_FILE for JWKS TLS verification.
+echo "Configuring OIDC auth + IPA CA trust bundle..."
+OIDC_ISSUER="${OIDC_ISSUER:-https://${IDM_HOST}/idp}"
+OIDC_CLIENT_ID="${OIDC_CLIENT_ID:-arbiter-hub}"
+OIDC_UI_CLIENT_ID="${OIDC_UI_CLIENT_ID:-arbiter-hub-ui}"
+COMBINED_CA=/etc/arbiter/combined-ca-bundle.pem
+mkdir -p /etc/arbiter
+{
+    cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem 2>/dev/null || true
+    cat /etc/ipa/ca.crt 2>/dev/null || true
+} > "$COMBINED_CA"
+
 cat > /etc/containers/systemd/arbiter-hub-api.container.d/service-auth.conf <<DROPIN
 [Container]
+Environment=ARBITER_AUTH_MODE=oidc
+Environment=ARBITER_OIDC_ISSUER=${OIDC_ISSUER}
+Environment=ARBITER_OIDC_CLIENT_ID=${OIDC_CLIENT_ID}
+Environment=ARBITER_OIDC_UI_CLIENT_ID=${OIDC_UI_CLIENT_ID}
+Environment=SSL_CERT_FILE=${COMBINED_CA}
+Volume=${COMBINED_CA}:${COMBINED_CA}:ro,Z
 Environment=ARBITER_LOCAL_ADMIN_ENABLED=true
 Environment=ARBITER_LOCAL_ADMIN_PASSWORD=${ARBITER_SERVICE_PASSWORD}
 ${SPNEGO_ENV}
