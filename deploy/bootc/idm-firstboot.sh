@@ -46,6 +46,74 @@ ipa-server-install \
 
 echo "FreeIPA server installed"
 
+# ── OAuth2 LDAP schema + DIT (ipa-oauth2 plugin) ────────────────────
+# The plugin Python ships in the image, but its objectClasses must exist in
+# 389-DS or the IPA WebUI's json_metadata call dies with KeyError oauth2Client
+# (Internal Error 903). Expected at the idm-image-mode schema path; the
+# containerfile must copy it there at build time.
+SCHEMA_SRC=""
+for c in /usr/local/lib/idm-image-mode/schema/80oauth2.ldif \
+         /usr/share/idm-image-mode/schema/80oauth2.ldif \
+         /opt/idm-image-mode/config/schema/80oauth2.ldif; do
+    [ -f "$c" ] && { SCHEMA_SRC="$c"; break; }
+done
+INSTANCE="slapd-${IPA_REALM//./-}"
+SCHEMA_DST="/etc/dirsrv/$INSTANCE/schema/80oauth2.ldif"
+LDAPI="ldapi://$(printf '%s' "/run/$INSTANCE.socket" | sed 's|/|%2F|g')"
+SUFFIX_DN="dc=$(printf '%s' "$IPA_DOMAIN" | sed 's/\./,dc=/g')"
+
+if [ -n "$SCHEMA_SRC" ] && [ ! -f "$SCHEMA_DST" ]; then
+    echo "Installing OAuth2 schema from $SCHEMA_SRC"
+    # 389-DS wants attributeTypes/objectClasses each on a single line.
+    sed ':a;N;$!ba;s/\n //g' "$SCHEMA_SRC" > "$SCHEMA_DST"
+    chown dirsrv:dirsrv "$SCHEMA_DST"
+    chmod 440 "$SCHEMA_DST"
+    systemctl restart "dirsrv@${IPA_REALM//./-}"
+    for i in $(seq 1 12); do
+        ldapwhoami -Y EXTERNAL -H "$LDAPI" >/dev/null 2>&1 && break
+        sleep 5
+    done
+else
+    [ -n "$SCHEMA_SRC" ] || echo "WARNING: OAuth2 schema source not found in image — WebUI may break"
+fi
+
+# Idempotent DIT containers used by the plugin.
+if ldapwhoami -Y EXTERNAL -H "$LDAPI" >/dev/null 2>&1; then
+    mk_cont() {
+        local dn="$1" cn="$2"
+        ldapsearch -Y EXTERNAL -H "$LDAPI" -b "$dn" -s base dn 2>/dev/null | grep -q '^dn:' && return 0
+        ldapadd -Y EXTERNAL -H "$LDAPI" >/dev/null <<LDIF
+dn: $dn
+objectClass: top
+objectClass: nsContainer
+cn: $cn
+LDIF
+    }
+    mk_cont "cn=oauth2,$SUFFIX_DN" oauth2
+    for c in clients scopes workloads delegations vendors; do
+        mk_cont "cn=$c,cn=oauth2,$SUFFIX_DN" "$c"
+    done
+    if ! ldapsearch -Y EXTERNAL -H "$LDAPI" -b "cn=config,cn=oauth2,$SUFFIX_DN" -s base dn 2>/dev/null | grep -q '^dn:'; then
+        ldapadd -Y EXTERNAL -H "$LDAPI" >/dev/null <<LDIF
+dn: cn=config,cn=oauth2,$SUFFIX_DN
+objectClass: top
+objectClass: oauth2Config
+cn: config
+oauth2Enabled: TRUE
+oauth2TokenLifetime: 600
+oauth2SchemaVersion: 3
+description: Global OAuth2 subsystem configuration
+LDIF
+    fi
+fi
+
+# ahdapa's ldapi URI needs the /var/run/dirsrv path; DS socket lives at /run.
+if [ ! -e /var/run/dirsrv/slapd-${IPA_REALM//./-}.socket ]; then
+    mkdir -p /var/run/dirsrv
+    ln -sf "/run/slapd-${IPA_REALM//./-}.socket" "/var/run/dirsrv/slapd-${IPA_REALM//./-}.socket"
+fi
+chmod 755 /var/run/dirsrv
+
 # ── ahdapa OAuth2/OIDC deployment ───────────────────────────────────
 # The IPA installer does NOT configure or start ahdapa — it is a separate
 # package. Everything needed to co-deploy it ships in the RPM's own kit at
@@ -121,6 +189,18 @@ grant_types                = ["urn:ietf:params:oauth:grant-type:token-exchange"]
 allowed_token_exchange_audiences = ["https://${HOSTNAME}/idp"]
 redirect_uris              = []
 skip_consent               = true
+
+# Browser PKCE client for the Hub UI. The UI cannot hold a client_secret, so
+# this must be a public client; using the confidential arbiter-hub client in
+# the SPA causes a 401 on code exchange and an endless redirect loop.
+[[client]]
+client_id                  = "arbiter-hub-ui"
+client_name                = "Arbiter Hub Web UI"
+token_endpoint_auth_method = "none"
+scopes                     = ["openid", "profile", "offline_access", "attestation-admin", "attestation-operator", "attestation-viewer", "attestation-agent", "attestation-pipeline"]
+grant_types                = ["authorization_code", "refresh_token"]
+redirect_uris              = ["https://hub.arbiter.demo/", "https://hub.arbiter.demo/auth/callback", "http://hub.arbiter.demo:8080/"]
+skip_consent               = true
 CLIENTS
     chown root:ahdapa /etc/ahdapa/clients.toml
     chmod 640 /etc/ahdapa/clients.toml
@@ -158,6 +238,10 @@ if "[federation]" not in s:
 if add:
     open(p, "a").write(add)
 PY
+    # Rate limit: the packaged default (20) is exhausted almost immediately
+    # when a browser retries an OIDC loop. Keep a sane headroom.
+    sed -i 's/^auth_rate_limit.*/auth_rate_limit = 50/' /etc/ahdapa/ahdapa.toml 2>/dev/null || true
+
     # Keep the trusted issuer in sync with spire-server.conf jwt_issuer.
 
     # 6. Start the service

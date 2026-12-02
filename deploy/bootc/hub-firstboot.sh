@@ -140,6 +140,7 @@ cat > /etc/containers/systemd/arbiter-hub-api.container.d/auth-mode.conf <<DROPI
 Environment=ARBITER_AUTH_MODE=oidc
 Environment=ARBITER_OIDC_ISSUER=https://${HOSTNAME}/idp
 Environment=ARBITER_OIDC_CLIENT_ID=arbiter-hub
+Environment=ARBITER_OIDC_UI_CLIENT_ID=arbiter-hub-ui
 Environment=ARBITER_OIDC_ROLE_CLAIM=
 Environment=ARBITER_OIDC_AUDIENCE=
 Environment=SSL_CERT_FILE=/etc/arbiter/certs/combined-ca-bundle.pem
