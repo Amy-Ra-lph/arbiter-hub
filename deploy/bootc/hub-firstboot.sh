@@ -120,6 +120,32 @@ ${SPNEGO_ENV}
 ${SPNEGO_MOUNT}
 DROPIN
 
+# Step 5c: OIDC auth mode + IPA CA trust for the API.
+# The assessment-fixed images refuse to start without ARBITER_AUTH_MODE and
+# verify the IdM JWKS over TLS. The minimal UBI image has no update-ca-trust,
+# so hand it a combined bundle via SSL_CERT_FILE.
+#   - role claim: ahdapa puts roles in the scope claim, not realm_access.roles
+#   - audience:   client_credentials tokens carry their own client_id as aud,
+#                 so leave the audience check off for the demo
+if [ ! -f /etc/arbiter/combined-ca-bundle.pem ]; then
+    mkdir -p /etc/arbiter
+    # Host bundle (Fedora bootc image) — the API container is not up yet here.
+    cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+        > /etc/arbiter/combined-ca-bundle.pem 2>/dev/null || : > /etc/arbiter/combined-ca-bundle.pem
+    cat /etc/ipa/ca.crt >> /etc/arbiter/combined-ca-bundle.pem 2>/dev/null || true
+    chmod 644 /etc/arbiter/combined-ca-bundle.pem
+fi
+cat > /etc/containers/systemd/arbiter-hub-api.container.d/auth-mode.conf <<DROPIN
+[Container]
+Environment=ARBITER_AUTH_MODE=oidc
+Environment=ARBITER_OIDC_ISSUER=https://${HOSTNAME}/idp
+Environment=ARBITER_OIDC_CLIENT_ID=arbiter-hub
+Environment=ARBITER_OIDC_ROLE_CLAIM=
+Environment=ARBITER_OIDC_AUDIENCE=
+Environment=SSL_CERT_FILE=/etc/arbiter/certs/combined-ca-bundle.pem
+Volume=/etc/arbiter/combined-ca-bundle.pem:/etc/arbiter/certs/combined-ca-bundle.pem:ro,Z
+DROPIN
+
 # Step 5b: Podman secrets referenced by the quadlets
 # arbiter-hub-db/-api mount these as Secret=...; nothing else creates them, and
 # without them the units fail with "no secret with name or id".
