@@ -23,7 +23,9 @@ source "$CONFIG"
 HOSTNAME="${AGENT_HOSTNAME:-$(hostname -f)}"
 IDM_HOST="${IDM_HOSTNAME:?Set IDM_HOSTNAME in config.env}"
 HUB_HOST="${HUB_HOSTNAME:?Set HUB_HOSTNAME in config.env}"
-HUB_API="${HUB_API_URL:-https://${HUB_HOST}}"
+# Front-door contract: nginx exposes the API only under /api/ (it strips the
+# prefix). A bare https://host reaches the UI. See SESSION-DEMO-PATCHING.
+HUB_API="${HUB_API_URL:-https://${HUB_HOST}/api}"
 
 # Token-exchange client id created on the IdM node (defined statically in
 # clients.toml there); the SPIFFE demo scripts read it from this file.
@@ -57,6 +59,26 @@ if [ -f "$KEYLIME_CONF" ]; then
     else
         printf 'registrar_ip = "%s"\n' "$REGISTRAR_IP" >> "$KEYLIME_CONF"
     fi
+
+    # The packaged config binds the agent API to loopback and advertises
+    # 127.0.0.1 as contact_ip. The verifier runs on the IdM node and must
+    # reach the agent's port 9002, so bind all interfaces and advertise the
+    # node's routable address.
+    AGENT_IP_ADDR="${AGENT_IP:-$(hostname -I | awk '{print $1}')}"
+    sed -i 's|^ip = .*|ip = "0.0.0.0"|' "$KEYLIME_CONF"
+    if grep -q '^contact_ip' "$KEYLIME_CONF"; then
+        sed -i "s|^contact_ip.*|contact_ip = \"${AGENT_IP_ADDR}\"|" "$KEYLIME_CONF"
+    else
+        printf 'contact_ip = "%s"\n' "$AGENT_IP_ADDR" >> "$KEYLIME_CONF"
+    fi
+
+    # Fedora 44 ships keylime_port_t for 8881/8892/9002 but not the swtpm
+    # ports; without this the agent is denied connecting to its own TPM
+    # (avc: denied { name_connect } dest=2321).
+    semanage port -a -t keylime_port_t -p tcp 2321 2>/dev/null \
+        || semanage port -m -t keylime_port_t -p tcp 2321 2>/dev/null || true
+    semanage port -a -t keylime_port_t -p tcp 2322 2>/dev/null \
+        || semanage port -m -t keylime_port_t -p tcp 2322 2>/dev/null || true
 fi
 
 # swtpm socket for virtual TPM (lab/demo — production uses hardware TPM)
@@ -169,6 +191,11 @@ if [ -f "$SPIRE_CONF" ]; then
 [Service]
 ExecStart=
 ExecStart=/usr/local/bin/spire-agent run -config /etc/spire/agent/agent.conf -joinToken ${SPIRE_JOIN_TOKEN}
+# The agent runs as user spire but the unix workload attestor must read
+# /proc/<pid>/exe of root-owned workloads. Without cap_sys_ptrace every
+# fetch fails with "readlink /proc/PID/exe: permission denied" and
+# "No identity issued".
+AmbientCapabilities=cap_sys_ptrace
 SPIRETOK
 
         systemctl daemon-reload
@@ -270,7 +297,7 @@ done
 
 if [ "$HTTP" = "200" ]; then
     if hub_api_auth; then
-        curl -sk -X POST "${HUB_API}/api/workloads" \
+        curl -sk -X POST "${HUB_API}/workloads" \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer ${TOKEN}" \
             -d "{

@@ -26,7 +26,13 @@ source "$CONFIG"
 : "${IPA_DS_PASSWORD:?Set IPA_DS_PASSWORD in config.env}"
 HOSTNAME="${IDM_HOSTNAME:-$(hostname -f)}"
 
-echo "Installing FreeIPA server: realm=${IPA_REALM} domain=${IPA_DOMAIN}"
+# DNS forwarder for --setup-dns. Do NOT use --auto-forwarders: it adopts the
+# DHCP-supplied resolvers, and ipa-server-install aborts hard if any one of
+# them fails its SOA probe. On the 10.0.199.x lab subnet (2026-12-02) DHCP
+# handed out 10.29.170.12, which timed out intermittently, killing firstboot.
+FORWARDER="${DNS_FORWARDER:-10.11.5.19}"
+
+echo "Installing FreeIPA server: realm=${IPA_REALM} domain=${IPA_DOMAIN} forwarder=${FORWARDER}"
 ipa-server-install \
     --realm="$IPA_REALM" \
     --domain="$IPA_DOMAIN" \
@@ -34,7 +40,7 @@ ipa-server-install \
     --admin-password="$IPA_ADMIN_PASSWORD" \
     --ds-password="$IPA_DS_PASSWORD" \
     --setup-dns \
-    --auto-forwarders \
+    --forwarder="$FORWARDER" \
     --no-host-dns \
     --unattended
 
