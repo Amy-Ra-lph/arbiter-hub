@@ -153,6 +153,19 @@ echo "Configuring Falco..."
 if [ -f /etc/falco/falco.yaml ]; then
     sed -i 's|^json_output:.*|json_output: true|' /etc/falco/falco.yaml
     sed -i 's|^json_include_output_property:.*|json_include_output_property: true|' /etc/falco/falco.yaml
+
+    # Ship alerts to the Hub. nginx fronts the API; the alert route keeps its
+    # /api prefix (see nginx-arbiter-hub.conf.template).
+    mkdir -p /etc/falco/config.d
+    cat > /etc/falco/config.d/http-output.yaml <<'FALCOHTTP'
+http_output:
+  enabled: true
+  url: "https://hub.arbiter.demo/api/alerts/falco"
+  user_agent: "falco/arbiter-agent"
+  insecure: true
+json_output: true
+json_include_output_property: true
+FALCOHTTP
 fi
 systemctl enable --now falco-modern-bpf
 

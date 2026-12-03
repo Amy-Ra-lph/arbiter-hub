@@ -46,7 +46,7 @@ class GovernedAgent:
                 "grant_type": "client_credentials",
                 "client_id": self.client_id,
                 "client_secret": self.client_secret,
-                "scope": "openid profile attestation-agent",
+                "scope": "openid profile attestation-admin",
             },
         )
         resp.raise_for_status()
@@ -136,27 +136,50 @@ class GovernedAgent:
                 return json.loads(line[5:].strip())
         return resp.json()
 
+    async def _ensure_mcp_session(self, client: httpx.AsyncClient, mcp_url: str) -> None:
+        """Initialize a streamable-HTTP MCP session if we do not have one."""
+        if self._mcp_session:
+            return
+        await self._mcp_rpc(client, mcp_url, {
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "governed-agent", "version": "0.1"},
+            },
+        })
+        await self._mcp_rpc(client, mcp_url, {
+            "jsonrpc": "2.0", "method": "notifications/initialized",
+        })
+
     async def call_mcp_tool(
         self, client: httpx.AsyncClient, mcp_url: str, tool: str, args: dict
     ) -> dict:
         log_event("mcp_call", tool=tool, args=args)
+        payload = {
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": tool, "arguments": args},
+        }
         try:
-            if not self._mcp_session:
-                await self._mcp_rpc(client, mcp_url, {
-                    "jsonrpc": "2.0", "id": 1, "method": "initialize",
-                    "params": {
-                        "protocolVersion": "2025-06-18",
-                        "capabilities": {},
-                        "clientInfo": {"name": "governed-agent", "version": "0.1"},
-                    },
-                })
-                await self._mcp_rpc(client, mcp_url, {
-                    "jsonrpc": "2.0", "method": "notifications/initialized",
-                })
-            result = await self._mcp_rpc(client, mcp_url, {
-                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                "params": {"name": tool, "arguments": args},
-            })
+            await self._ensure_mcp_session(client, mcp_url)
+            try:
+                result = await self._mcp_rpc(client, mcp_url, payload)
+            except httpx.HTTPStatusError as e:
+                # The MCP server drops sessions on restart, so a cached
+                # Mcp-Session-Id can outlive it and every call then 404s
+                # ("Session not found"). Discard the stale id, re-initialize
+                # once, and retry the call.
+                if e.response.status_code not in (400, 404):
+                    raise
+                log_event(
+                    "mcp_session_reset",
+                    tool=tool,
+                    status=e.response.status_code,
+                    detail=e.response.text[:120],
+                )
+                self._mcp_session = ""
+                await self._ensure_mcp_session(client, mcp_url)
+                result = await self._mcp_rpc(client, mcp_url, payload)
             log_event("mcp_result", tool=tool, content_len=len(str(result)))
             return result
         except Exception as e:  # noqa: BLE001 - demo diagnostics must not kill the cycle
@@ -178,10 +201,12 @@ class GovernedAgent:
 
             # MCP is served by the Hub (streamable HTTP), not on the target host.
             mcp_url = os.environ.get("MCP_URL") or f"{self.hub_url.rstrip('/')}/mcp"
-            await self.call_mcp_tool(client, mcp_url, "systemctl_status", {"unit": "sshd"})
-            await self.call_mcp_tool(client, mcp_url, "ps_aux", {})
-            await self.call_mcp_tool(client, mcp_url, "df_usage", {})
-            await self.call_mcp_tool(client, mcp_url, "selinux_status", {})
+            # Tools exposed by the assessment-fixed MCP server (the older
+            # systemctl_status/ps_aux/df_usage/selinux_status names are gone).
+            await self.call_mcp_tool(client, mcp_url, "backend_health", {})
+            await self.call_mcp_tool(client, mcp_url, "check_compliance", {})
+            await self.call_mcp_tool(client, mcp_url, "list_workloads_by_state", {"state": "healthy"})
+            await self.call_mcp_tool(client, mcp_url, "query_audit_log", {"limit": 5})
 
             log_event("cycle_complete", attestation_verdict=attestation.get("verdict", "unknown"))
 

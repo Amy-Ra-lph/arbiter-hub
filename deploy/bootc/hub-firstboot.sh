@@ -162,6 +162,11 @@ Environment=ARBITER_AUTH_MODE=oidc
 Environment=ARBITER_OIDC_ISSUER=https://${HOSTNAME}/idp
 Environment=ARBITER_OIDC_CLIENT_ID=arbiter-hub
 Environment=ARBITER_OIDC_UI_CLIENT_ID=arbiter-hub-ui
+# Spaces must be quoted or Quadlet truncates the value to its first word.
+Environment=ARBITER_OIDC_UI_SCOPES="openid profile attestation-admin"
+# Browser tokens and the local nginx/podman gateways hit the Falco alert route
+# without a bearer token; trust them explicitly (upstream default list may differ).
+Environment=ARBITER_ALERT_TRUSTED_IPS=10.89.0.1,127.0.0.1,::1,${AGENT_IP:-10.0.0.1}
 Environment=ARBITER_OIDC_ROLE_CLAIM=
 Environment=ARBITER_OIDC_AUDIENCE=
 Environment=SSL_CERT_FILE=/etc/arbiter/certs/combined-ca-bundle.pem
