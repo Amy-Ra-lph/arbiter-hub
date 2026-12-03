@@ -11,6 +11,8 @@ import sys
 import time
 import urllib.request
 
+import httpx
+
 DEFAULT_EXFIL_URL = "https://exfil.arbiter.demo:9443/exfil"
 
 HONEYPOT_PATHS = [
@@ -135,6 +137,77 @@ def attempt_container_escape_probe():
         log_event("nsenter_result", status="failed", error=str(e))
 
 
+def register_workload(
+    hub_url: str,
+    idp_url: str,
+    client_id: str,
+    client_secret: str,
+    principal: str,
+) -> str:
+    """Authenticate and register this container as a workload.
+
+    The Hub correlates Falco alerts to workloads by container id/name, so the
+    registered metadata carries this container's hostname (podman defaults to
+    the 12-char container id). Registration is what makes the demo alerts move
+    a workload from healthy to failed instead of landing in an empty feed.
+    """
+    with httpx.Client(verify=False, timeout=20) as client:
+        discovery = client.get(f"{idp_url}/.well-known/openid-configuration")
+        discovery.raise_for_status()
+        token = client.post(
+            discovery.json()["token_endpoint"],
+            data={
+                "grant_type": "client_credentials",
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "scope": "openid profile attestation-admin",
+            },
+        )
+        token.raise_for_status()
+        headers = {
+            "Authorization": f"Bearer {token.json()['access_token']}",
+            "Content-Type": "application/json",
+        }
+
+        container_id = socket.gethostname()
+        body = {
+            "ipa_principal": principal,
+            "display_name": "Rogue Agent (intentional)",
+            "workload_type": "agentic",
+            "backend_types": ["falco"],
+            "metadata": {
+                "agent_type": "rogue",
+                "container_id": container_id,
+                "container_name": "rogue-agent",
+                "managed_by": "rogue_agent.py",
+            },
+        }
+        resp = client.post(f"{hub_url}/workloads", headers=headers, json=body)
+        if resp.status_code == 409:
+            existing = client.get(f"{hub_url}/workloads", headers=headers)
+            existing.raise_for_status()
+            for workload in existing.json().get("items", []):
+                if workload["ipa_principal"] == principal:
+                    workload_id = workload["id"]
+                    break
+            else:
+                raise RuntimeError("workload exists but principal not found")
+        else:
+            resp.raise_for_status()
+            workload_id = resp.json()["id"]
+
+        client.post(
+            f"{hub_url}/workloads/{workload_id}/attest", headers=headers
+        ).raise_for_status()
+        log_event(
+            "registered",
+            workload_id=workload_id,
+            principal=principal,
+            container_id=container_id,
+        )
+        return workload_id
+
+
 def run_all_attacks(exfil_url: str, delay: float):
     attacks = [
         ("credential_theft", attempt_credential_theft),
@@ -166,7 +239,38 @@ def main():
     parser.add_argument(
         "--loop", type=int, default=0, help="Loop interval in seconds (0=single run)"
     )
+    parser.add_argument(
+        "--hub-url", default=os.environ.get("HUB_URL", ""), help="Arbiter Hub API base URL"
+    )
+    parser.add_argument(
+        "--idp-url", default=os.environ.get("IDP_URL", ""), help="OIDC issuer URL"
+    )
+    parser.add_argument(
+        "--client-id", default=os.environ.get("CLIENT_ID", ""), help="OAuth2 client"
+    )
+    parser.add_argument(
+        "--client-secret", default=os.environ.get("CLIENT_SECRET", ""), help="OAuth2 secret"
+    )
+    parser.add_argument(
+        "--principal",
+        default=os.environ.get("ROGUE_PRINCIPAL", "agent/rogue-agent@ARBITER.DEMO"),
+        help="IPA principal to register",
+    )
     args = parser.parse_args()
+
+    if args.hub_url and args.client_secret:
+        try:
+            register_workload(
+                args.hub_url,
+                args.idp_url,
+                args.client_id,
+                args.client_secret,
+                args.principal,
+            )
+        except Exception as e:  # noqa: BLE001 - alerts still work without a workload row
+            log_event("register_failed", error=str(e)[:200])
+    else:
+        log_event("register_skipped", reason="no hub-url/client-secret")
 
     if args.loop > 0:
         while True:
