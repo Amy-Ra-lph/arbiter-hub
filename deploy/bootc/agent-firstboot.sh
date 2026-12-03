@@ -242,6 +242,8 @@ CLIENT_SECRET=${ARBITER_OIDC_CLIENT_SECRET:-}
 MCP_URL=https://${HUB_HOST}/mcp
 TARGET_HOST=${HOSTNAME}
 LOOP=30
+# Pinned so restarts reuse one workload row instead of minting a new principal.
+AGENT_PRINCIPAL=agent/governed-agent@ARBITER.DEMO
 GENV
 if [ ! -f "$DEMO_DIR/governed_agent.py" ]; then
     echo "ERROR: $DEMO_DIR/governed_agent.py missing from image — governed-agent not started"

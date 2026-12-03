@@ -22,7 +22,13 @@ def log_event(action: str, **kwargs):
 
 class GovernedAgent:
     def __init__(
-        self, hub_url: str, idp_url: str, client_id: str, client_secret: str, target_host: str
+        self,
+        hub_url: str,
+        idp_url: str,
+        client_id: str,
+        client_secret: str,
+        target_host: str,
+        principal: str = "",
     ):
         self.hub_url = hub_url.rstrip("/")
         self.idp_url = idp_url.rstrip("/")
@@ -32,7 +38,13 @@ class GovernedAgent:
         self.token = ""
         self.workload_id = ""
         self._mcp_session = ""
-        self.principal = f"agent/governed-{uuid4().hex[:8]}@ARBITER.DEMO"
+        # A pinned principal keeps one stable workload row across container
+        # restarts; the random fallback is only for throwaway runs.
+        self.principal = (
+            principal
+            or os.environ.get("AGENT_PRINCIPAL", "")
+            or f"agent/governed-{uuid4().hex[:8]}@ARBITER.DEMO"
+        )
 
     async def authenticate(self, client: httpx.AsyncClient) -> str:
         log_event("authenticate", idp=self.idp_url)
@@ -121,6 +133,9 @@ class GovernedAgent:
     async def _mcp_rpc(self, client: httpx.AsyncClient, mcp_url: str, payload: dict) -> dict:
         """One JSON-RPC call against the MCP streamable-HTTP endpoint."""
         headers = {"Accept": "application/json, text/event-stream"}
+        # The MCP server forwards this token to the Hub API for per-caller RBAC.
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
         if self._mcp_session:
             headers["Mcp-Session-Id"] = self._mcp_session
         resp = await client.post(mcp_url, json=payload, headers=headers)
@@ -204,9 +219,15 @@ class GovernedAgent:
             # Tools exposed by the assessment-fixed MCP server (the older
             # systemctl_status/ps_aux/df_usage/selinux_status names are gone).
             await self.call_mcp_tool(client, mcp_url, "backend_health", {})
-            await self.call_mcp_tool(client, mcp_url, "check_compliance", {})
-            await self.call_mcp_tool(client, mcp_url, "list_workloads_by_state", {"state": "healthy"})
-            await self.call_mcp_tool(client, mcp_url, "query_audit_log", {"limit": 5})
+            await self.call_mcp_tool(
+                client, mcp_url, "check_compliance", {"workload_id": self.workload_id}
+            )
+            await self.call_mcp_tool(
+                client, mcp_url, "list_workloads_by_state", {"state": "healthy"}
+            )
+            # Audit rows are written with system actors (attestation_result,
+            # reattest_scheduler), so filtering by our IPA principal is empty.
+            await self.call_mcp_tool(client, mcp_url, "query_audit_log", {})
 
             log_event("cycle_complete", attestation_verdict=attestation.get("verdict", "unknown"))
 
@@ -227,6 +248,11 @@ def main():
     parser.add_argument(
         "--loop", type=int, default=0, help="Loop interval in seconds (0=single run)"
     )
+    parser.add_argument(
+        "--principal",
+        default="",
+        help="Pinned IPA principal for the workload (env AGENT_PRINCIPAL also works)",
+    )
     args = parser.parse_args()
 
     agent = GovernedAgent(
@@ -235,6 +261,7 @@ def main():
         client_id=args.client_id,
         client_secret=args.client_secret,
         target_host=args.target_host,
+        principal=args.principal,
     )
 
     if args.loop > 0:
