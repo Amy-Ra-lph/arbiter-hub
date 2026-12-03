@@ -61,7 +61,7 @@ that attestation backends verify against. It sits below Keylime/Arbiter Hub:
 
 | kuipa Feature | Arbiter Hub Integration Point | Status |
 |---|---|---|
-| **Blind voucher enrollment** | Workload onboarding (`POST /api/v1/workloads`). Voucher creates IPA host principal → Arbiter Hub auto-enrolls workload using that principal. Orchestrator (AAP) never sees the keytab | **Planned** — requires kuipa server-side on IPA host |
+| **Blind voucher enrollment** | Workload onboarding (`POST /workloads`). Voucher creates IPA host principal → Arbiter Hub auto-enrolls workload using that principal. Orchestrator (AAP) never sees the keytab | **Planned** — requires kuipa server-side on IPA host |
 | **`kuipa protect`** (sealed keytab) | Complements Keylime TPM attestation. Keylime proves "OS unmodified"; kuipa proves "credential bound to this set of IPA servers". VM clone → keytab won't unseal → workload can't authenticate → distinct failure mode Arbiter Hub should detect | **Ready** — add `kuipa protect` to post-enrollment playbook |
 | **PQ Tang (`tang-pqc`)** | Shares ML-KEM infrastructure with akamu PQC CA. Encrypted agent data stores. Disk encryption for bootc/Image Mode workloads | **Available** — akamu already issues ML-KEM certs |
 | **vTPM/TPM binding** (planned) | When built: sealed keytab + Keylime become tightly coupled — same TPM proves both "host unmodified" (Keylime) and "credential belongs to this hardware" (kuipa) | **Upstream planned** — swtpm EK available today |

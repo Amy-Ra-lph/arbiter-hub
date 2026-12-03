@@ -66,16 +66,24 @@ async def trigger_attestation(
     if not registry:
         raise HTTPException(status_code=500, detail="backend registry not initialized")
 
-    # Resolve backends for all declared types, track skipped
+    # Resolve backends for all declared types; unconfigured → UNAVAILABLE
     backends = []
-    skipped_backends = []
+    unconfigured_results = []
     for bt in workload.backend_types:
         try:
             backends.append((bt, registry.get(bt)))
         except KeyError:
-            log.warning("backend %s not configured, skipped", bt)
-            skipped_backends.append(bt)
-    if not backends:
+            log.warning("backend %s declared but not configured — will count as UNAVAILABLE", bt)
+            from server.backends.base import AttestationResult as _AR
+            unconfigured_results.append(
+                _AR(
+                    verdict=AttestationVerdict.UNAVAILABLE,
+                    backend=bt,
+                    evidence_hash="",
+                    detail={"reason": "backend declared but not configured on this hub"},
+                )
+            )
+    if not backends and not unconfigured_results:
         raise HTTPException(
             status_code=503,
             detail=f"no configured backends for types {workload.backend_types}",
@@ -103,6 +111,9 @@ async def trigger_attestation(
         else:
             att_results.append(raw)
 
+    # Include unconfigured backends as UNAVAILABLE in the results
+    att_results.extend(unconfigured_results)
+
     # Create one attestation record per backend
     record_ids = []
     for ar in att_results:
@@ -126,6 +137,11 @@ async def trigger_attestation(
         workload.last_attested_at = datetime.now(UTC)
     elif composite == AttestationVerdict.FAIL:
         await transition(session, workload, WorkloadState.FAILED, "attestation_result")
+    elif composite == AttestationVerdict.UNAVAILABLE:
+        await transition(
+            session, workload, WorkloadState.STALE, "attestation_result",
+            justification="backend(s) unavailable, cannot confirm health",
+        )
 
     await session.commit()
 
@@ -144,13 +160,12 @@ async def trigger_attestation(
         "verdict": composite.value,
         "state": workload.current_state.value,
         "attestation_id": str(record_ids[0]),
-        "per_backend": [{"backend": ar.backend, "verdict": ar.verdict.value} for ar in att_results]
-        + [{"backend": sb, "verdict": "skipped"} for sb in skipped_backends],
+        "per_backend": [{"backend": ar.backend, "verdict": ar.verdict.value} for ar in att_results],
     }
 
     if composite == AttestationVerdict.UNAVAILABLE:
         response_detail["message"] = (
-            "One or more backends unavailable; workload remains in current state"
+            "One or more backends unavailable; workload moved to stale"
         )
 
     return response_detail

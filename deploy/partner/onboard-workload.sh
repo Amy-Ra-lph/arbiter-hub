@@ -77,13 +77,13 @@ get_token() {
 query_state() {
     local workload_id="$1"
     if $DRY_RUN; then
-        echo "[DRY-RUN] curl -sk -H 'Authorization: Bearer \$TOKEN' ${HUB_URL}:8400/api/v1/workloads/${workload_id}/state"
+        echo "[DRY-RUN] curl -sk -H 'Authorization: Bearer \$TOKEN' ${HUB_URL}:8400/workloads/${workload_id}/state"
         echo "Workload ${NAME} enrolled — state: REGISTERED"
         return
     fi
     local state
     state=$(curl -sk -H "Authorization: Bearer ${TOKEN}" \
-        "${HUB_URL}:8400/api/v1/workloads/${workload_id}/state" 2>/dev/null \
+        "${HUB_URL}:8400/workloads/${workload_id}/state" 2>/dev/null \
         | python3 -c "import sys,json; print(json.load(sys.stdin).get('state','UNKNOWN'))" 2>/dev/null || echo "UNKNOWN")
     log_ok "Workload ${NAME} enrolled — state: ${state}"
 }
@@ -102,7 +102,7 @@ onboard_container() {
     get_token
 
     # 4. Register with Hub
-    run_or_dry "curl -sk -H 'Authorization: Bearer \${TOKEN}' -X POST '${HUB_URL}:8400/api/v1/workloads' -H 'Content-Type: application/json' -d '{\"name\":\"${NAME}\",\"type\":\"container\",\"cosign_verified\":true}'"
+    run_or_dry "curl -sk -H 'Authorization: Bearer \${TOKEN}' -X POST '${HUB_URL}:8400/workloads' -H 'Content-Type: application/json' -d '{\"name\":\"${NAME}\",\"type\":\"container\",\"cosign_verified\":true}'"
 
     # 5. cosign sign if image provided
     if [[ -n "$IMAGE" ]]; then
@@ -126,7 +126,7 @@ onboard_vm() {
     run_or_dry "kuipa enroll --method=tgt --algorithm=${PQC_ALGORITHM}"
 
     # 4. Hub enrollment via SPNEGO
-    run_or_dry "curl -sk --negotiate -u : -X POST '${HUB_URL}:8400/api/v1/workloads' -H 'Content-Type: application/json' -d '{\"name\":\"${NAME}\",\"type\":\"vm\",\"keylime_verified\":true}'"
+    run_or_dry "curl -sk --negotiate -u : -X POST '${HUB_URL}:8400/workloads' -H 'Content-Type: application/json' -d '{\"name\":\"${NAME}\",\"type\":\"vm\",\"keylime_verified\":true}'"
 
     query_state "$NAME"
 }
@@ -146,7 +146,7 @@ onboard_bare_metal() {
     run_or_dry "kuipa enroll --method=otp --algorithm=${PQC_ALGORITHM}"
 
     # 4. Hub enrollment with IMA
-    run_or_dry "curl -sk --negotiate -u : -X POST '${HUB_URL}:8400/api/v1/workloads' -H 'Content-Type: application/json' -d '{\"name\":\"${NAME}\",\"type\":\"bare-metal\",\"keylime_verified\":true,\"ima_policy\":true}'"
+    run_or_dry "curl -sk --negotiate -u : -X POST '${HUB_URL}:8400/workloads' -H 'Content-Type: application/json' -d '{\"name\":\"${NAME}\",\"type\":\"bare-metal\",\"keylime_verified\":true,\"ima_policy\":true}'"
 
     query_state "$NAME"
 }
@@ -162,7 +162,7 @@ onboard_edge() {
     run_or_dry "kuipa enroll --method=offline --algorithm=${PQC_ALGORITHM} --kem=${PQC_KEM}"
 
     # 3. Hub enrollment with offline capability
-    run_or_dry "curl -sk --negotiate -u : -X POST '${HUB_URL}:8400/api/v1/workloads' -H 'Content-Type: application/json' -d '{\"name\":\"${NAME}\",\"type\":\"edge\",\"offline_capable\":true}'"
+    run_or_dry "curl -sk --negotiate -u : -X POST '${HUB_URL}:8400/workloads' -H 'Content-Type: application/json' -d '{\"name\":\"${NAME}\",\"type\":\"edge\",\"offline_capable\":true}'"
 
     query_state "$NAME"
 }

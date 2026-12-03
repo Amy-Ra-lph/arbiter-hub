@@ -121,13 +121,20 @@ chmod 600 /root/.ssh/id_canary
 
 # Step 5: Demo workload containers
 echo "Starting demo workload containers..."
-podman run -d --name governed-agent \
-    --restart=always \
-    -e HUB_API="${HUB_API}" \
-    -e AGENT_NAME="governed-${HOSTNAME}" \
-    -v /opt/demo/agents:/app:ro,Z \
-    docker.io/library/python:3.12-slim \
-    python3 /app/governed_agent.py 2>/dev/null || echo "governed-agent container may already exist"
+if podman image exists quay.io/rhel-security/arbiter-governed-agent:latest 2>/dev/null; then
+    podman run -d --name governed-agent \
+        --restart=always \
+        quay.io/rhel-security/arbiter-governed-agent:latest \
+        --client-secret "${OIDC_CLIENT_SECRET:-}" \
+        --loop 30 2>/dev/null || echo "governed-agent container may already exist"
+else
+    podman run -d --name governed-agent \
+        --restart=always \
+        -v /var/lib/arbiter-hub/agents:/app:ro,Z \
+        docker.io/library/python:3.12-slim \
+        sh -c "pip install --no-cache-dir httpx && python3 /app/governed_agent.py --client-secret '${OIDC_CLIENT_SECRET:-}' --loop 30" \
+        2>/dev/null || echo "governed-agent container may already exist"
+fi
 
 # Step 6: Authenticate to Hub API
 # Auth cascade: Kerberos SPNEGO (IPA keytab) → password fallback

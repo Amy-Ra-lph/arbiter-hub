@@ -37,8 +37,8 @@ Arbiter Hub is a federation attestation hub that provides a single control plane
 │  │  │              Attestation Backends                     │ │  │
 │  │  │                                                       │ │  │
 │  │  │  ┌───────────┐ ┌───────────┐ ┌────────┐ ┌─────────┐│ │  │
-│  │  │  │ Keylime   │ │ Trustee   │ │ cosign │ │  Rekor  ││ │  │
-│  │  │  │ (TPM/IMA) │ │ (KBS)     │ │        │ │         ││ │  │
+│  │  │  │ Keylime   │ │ Mock Attn │ │ cosign │ │  Rekor  ││ │  │
+│  │  │  │ (TPM/IMA) │ │ (stub)    │ │        │ │         ││ │  │
 │  │  │  │ mTLS      │ │ internal  │ │ binary │ │  HTTPS  ││ │  │
 │  │  │  └───────────┘ └───────────┘ └────────┘ └─────────┘│ │  │
 │  │  └──────────────────────────────────────────────────────┘ │  │
@@ -133,7 +133,7 @@ class BackendBase:
 | Backend | Protocol | Trust Signal |
 |---------|----------|--------------|
 | **Keylime** | mTLS to Verifier API | TPM quotes, IMA log integrity |
-| **Trustee** | HTTP to KBS | Confidential computing evidence |
+| **Mock Attestation** | HTTP to mock KBS | Demo placeholder (no real TEE verification) |
 | **cosign** | subprocess | Container image signatures |
 | **Rekor** | HTTPS | Transparency log inclusion proofs |
 

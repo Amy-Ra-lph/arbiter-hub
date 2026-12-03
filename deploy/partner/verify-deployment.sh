@@ -125,15 +125,15 @@ check_ssh "$IPA_HOSTNAME" "IPA" "DNS resolution" "dig +short ${HUB_HOSTNAME} @lo
 echo ""
 echo "=== Hub Node: ${HUB_HOSTNAME} ==="
 
-check_url "Hub" "API health" "https://${HUB_HOSTNAME}:8400/api/v1/health" "200"
+check_url "Hub" "API health" "https://${HUB_HOSTNAME}:8400/health" "200"
 check_url "Hub" "UI reachable" "https://${HUB_HOSTNAME}:${UI_PORT:-8402}/" "200|301|302"
 check_url "Hub" "MCP reachable" "https://${HUB_HOSTNAME}:${MCP_PORT:-8401}/" "200|301|302|405"
 check_ssh "$HUB_HOSTNAME" "Hub" "SPNEGO auth works" \
-    "echo '${ADMIN_PASSWORD}' | kinit admin && curl -sk --negotiate -u : 'https://localhost:8400/api/v1/health' | grep -q ok"
+    "echo '${ADMIN_PASSWORD}' | kinit admin && curl -sk --negotiate -u : 'https://localhost:8400/health' | grep -q ok"
 check_ssh "$HUB_HOSTNAME" "Hub" "Keylime verifier running" "systemctl is-active keylime_verifier"
-check_ssh "$HUB_HOSTNAME" "Hub" "Trustee KBS running" "systemctl is-active kbs || curl -sk http://localhost:8085/health 2>/dev/null | grep -q ok"
+check_ssh "$HUB_HOSTNAME" "Hub" "Mock KBS running" "systemctl is-active kbs || curl -sk http://localhost:8085/health 2>/dev/null | grep -q ok"
 check_ssh "$HUB_HOSTNAME" "Hub" "cosign available" "command -v cosign"
-check_ssh "$HUB_HOSTNAME" "Hub" "Rekor running" "systemctl is-active rekor-server || curl -sk http://localhost:3000/api/v1/log 2>/dev/null | grep -q treeSize"
+check_ssh "$HUB_HOSTNAME" "Hub" "Rekor running" "systemctl is-active rekor-server || curl -sk http://localhost:3000/log 2>/dev/null | grep -q treeSize"
 check_ssh "$HUB_HOSTNAME" "Hub" "EDA controller active" "systemctl is-active arbiter-eda || curl -sk http://localhost:${EDA_PORT:-5001}/health 2>/dev/null | grep -q ok"
 check_optional "$HUB_HOSTNAME" "Hub" "Prometheus metrics" "curl -sk http://localhost:9090/metrics 2>/dev/null | grep -q arbiter"
 
@@ -146,13 +146,13 @@ for agent in "${AGENTS[@]}"; do
     check_ssh "$agent" "Agent" "IPA client enrolled" "ipa-client-install --check-install 2>/dev/null || klist -s"
     check_ssh "$agent" "Agent" "keylime_agent running" "systemctl is-active keylime_agent"
     check_ssh "$agent" "Agent" "arbiter-agent running" "systemctl is-active arbiter-agent"
-    check_ssh "$agent" "Agent" "Hub state ATTESTED/HEALTHY" \
-        "curl -sk --negotiate -u : 'https://${HUB_HOSTNAME}:8400/api/v1/workloads/${agent}/state' | python3 -c 'import sys,json; s=json.load(sys.stdin)[\"state\"]; assert s in (\"ATTESTED\",\"HEALTHY\"), s'"
+    check_ssh "$agent" "Agent" "Hub state healthy" \
+        "curl -sk --negotiate -u : 'https://${HUB_HOSTNAME}:8400/workloads/${agent}/state' | python3 -c 'import sys,json; s=json.load(sys.stdin)[\"state\"]; assert s == \"healthy\", s'"
     check_ssh "$agent" "Agent" "kuipa enrolled" "kuipa status 2>/dev/null | grep -q enrolled || test -f /var/lib/kuipa/.enrolled"
     check_optional "$agent" "Agent" "swtpm available (if VM)" "test -c /dev/tpm0 || systemctl is-active swtpm 2>/dev/null"
     check_optional "$agent" "Agent" "Falco running" "systemctl is-active falco 2>/dev/null"
     check_ssh "$agent" "Agent" "SPNEGO auth to Hub" \
-        "echo '${ADMIN_PASSWORD}' | kinit admin && curl -sk --negotiate -u : 'https://${HUB_HOSTNAME}:8400/api/v1/health' | grep -q ok"
+        "echo '${ADMIN_PASSWORD}' | kinit admin && curl -sk --negotiate -u : 'https://${HUB_HOSTNAME}:8400/health' | grep -q ok"
 done
 
 # ══ Cross-Node (4 checks) ═════════════════════════════════════════

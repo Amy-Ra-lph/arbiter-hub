@@ -2,7 +2,7 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -82,7 +82,12 @@ async def ci_enroll(
                 backends_registered=existing.backend_types,
                 detail={"action": "in_progress"},
             )
-        if existing.current_state in (WorkloadState.FAILED, WorkloadState.REVOKED):
+        if existing.current_state == WorkloadState.REVOKED:
+            raise HTTPException(
+                status_code=409,
+                detail="workload is revoked — manual re-enrollment required",
+            )
+        if existing.current_state == WorkloadState.FAILED:
             for att in (
                 await session.execute(
                     select(AttestationRecord).where(AttestationRecord.workload_id == existing.id)

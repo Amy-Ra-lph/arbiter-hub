@@ -67,3 +67,34 @@ def test_db_module_imports_without_db_config(tmp_path, monkeypatch):
 
     importlib.reload(db)
     assert callable(db.async_session)
+
+
+def test_empty_auth_mode_rejected():
+    """Server must refuse to start without ARBITER_AUTH_MODE set."""
+    from server.auth.dependencies import validate_auth_mode
+
+    with pytest.raises(SystemExit):
+        validate_auth_mode("")
+
+
+def test_unknown_auth_mode_rejected():
+    """An unrecognized auth_mode value must fail at startup."""
+    from server.auth.dependencies import validate_auth_mode
+
+    with pytest.raises(SystemExit):
+        validate_auth_mode("odic")
+
+
+def test_valid_auth_modes_accepted():
+    """All known auth modes must be accepted without raising."""
+    from server.auth.dependencies import validate_auth_mode
+
+    for mode in ("dev", "proxy", "local", "oidc"):
+        validate_auth_mode(mode)
+
+
+def test_create_app_calls_validate_on_startup(monkeypatch):
+    """create_app() calls validate_auth_mode — if auth_mode is empty, startup fails."""
+    monkeypatch.setattr("server.config.settings.auth_mode", "")
+    with pytest.raises(SystemExit):
+        create_app()

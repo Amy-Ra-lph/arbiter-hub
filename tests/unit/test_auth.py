@@ -73,10 +73,16 @@ def test_scope_check_specific():
     assert check_scope(identity, "agent-bar") is False
 
 
-def test_auth_mode_defaults_to_dev():
+def test_auth_mode_explicit_dev():
     from server.auth.dependencies import _resolve_auth_mode
 
     assert _resolve_auth_mode(auth_mode="dev", dev_mode_legacy=False) == "dev"
+
+
+def test_auth_mode_empty_no_legacy_returns_empty():
+    from server.auth.dependencies import _resolve_auth_mode
+
+    assert _resolve_auth_mode(auth_mode="", dev_mode_legacy=False) == ""
 
 
 def test_dev_mode_legacy_sets_auth_mode_dev():
@@ -95,6 +101,36 @@ def test_auth_mode_proxy():
     from server.auth.dependencies import _resolve_auth_mode
 
     assert _resolve_auth_mode(auth_mode="proxy", dev_mode_legacy=False) == "proxy"
+
+
+def test_local_login_gets_operator_role_by_default():
+    """Local login issues operator role, not admin, unless configured."""
+    from server.auth.local import LocalAuthProvider
+
+    provider = LocalAuthProvider.from_password("test-password", signing_key="test-key-32chars-long-enough-ok")
+    token_data = provider.issue_token()
+    identity = provider.validate_token(token_data["access_token"])
+    assert "attestation-admin" not in identity.roles, (
+        f"Local login should default to operator, not admin. Got roles: {identity.roles}"
+    )
+
+
+def test_local_requires_explicit_signing_key():
+    """Local mode must not fall back to a random signing key."""
+    from server.auth.local import LocalAuthProvider
+
+    with pytest.raises(ValueError, match="SIGNING_KEY"):
+        LocalAuthProvider.from_password("test-password", signing_key=None)
+
+
+def test_spnego_default_role_not_admin():
+    """SPNEGO host/ principals should get operator role, not admin."""
+    from server.auth.spnego import _roles_for_principal
+
+    roles = _roles_for_principal("host/arbiter.test.realm")
+    assert "attestation-admin" not in roles, (
+        f"SPNEGO host/ should not get admin. Got: {roles}"
+    )
 
 
 @pytest.mark.asyncio

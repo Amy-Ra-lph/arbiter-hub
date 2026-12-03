@@ -38,10 +38,14 @@ class LocalAuthProvider:
     def from_password(cls, password: str, signing_key: str | None = None) -> "LocalAuthProvider":
         if not password:
             raise ValueError("local admin password must not be empty")
+        if not signing_key:
+            raise ValueError(
+                "ARBITER_LOCAL_SIGNING_KEY required — a random key means tokens "
+                "cannot survive restarts"
+            )
         salt = "arbiter-hub-local-admin"
         pw_hash = _hash_password(password, salt)
-        key = signing_key or secrets.token_hex(32)
-        return cls(admin_password_hash=pw_hash, signing_key=key)
+        return cls(admin_password_hash=pw_hash, signing_key=signing_key)
 
     def verify_password(self, password: str) -> bool:
         salt = "arbiter-hub-local-admin"
@@ -55,9 +59,9 @@ class LocalAuthProvider:
             "sub": principal,
             "iat": now,
             "exp": now + LOCAL_TOKEN_TTL,
-            "roles": [Role.ADMIN],
-            "actor_type": "admin",
-            "scope": "openid profile attestation-admin",
+            "roles": [Role.OPERATOR],
+            "actor_type": "user",
+            "scope": "openid profile attestation-operator",
         }
         token = pyjwt.encode(claims, self._signing_key, algorithm=LOCAL_ALGORITHM)
         return {

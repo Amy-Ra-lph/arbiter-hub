@@ -1,8 +1,8 @@
 # Arbiter Hub
 
-Federation attestation hub that arbitrates trust decisions across multiple attestation backends — Keylime, Trustee (KBS), cosign, and Rekor — through a unified API and management interface.
+Federation attestation hub that arbitrates trust decisions across multiple attestation backends — Keylime, cosign, Rekor, Falco, and measured boot — through a unified API and management interface. A mock attestation backend is included as a demo placeholder for future Trustee KBS integration.
 
-Arbiter Hub tracks workloads through a 7-state machine (registered, attesting, healthy, stale, failed, under_remediation, revoked), enforces attestation policies, gates secret release on workload state, and provides a complete audit trail.
+Arbiter Hub tracks workloads through an 8-state machine (registered, attesting, healthy, stale, failed, under_remediation, rotating, revoked), enforces attestation policies, gates secret release on workload state, and provides a complete audit trail.
 
 ## Architecture
 
@@ -13,7 +13,7 @@ Browser ──► nginx :8080 ──► React SPA (PatternFly 6)
         FastAPI :8400 (stateless, horizontally scalable)
             ├── PostgreSQL (shared state)
             ├── Keylime Verifier (TPM attestation, mTLS)
-            ├── Trustee KBS (confidential computing secrets)
+            ├── Mock Attestation (demo stub, Trustee KBS planned)
             ├── cosign (container image signing)
             └── Rekor (transparency log)
 ```
@@ -56,7 +56,7 @@ npm run dev    # starts on :5173, proxies /api to :8400
 ### Tests
 
 ```bash
-# Backend (84 tests)
+# Backend (~250 tests)
 pytest tests/ -v
 
 # Frontend (23 tests)
@@ -95,7 +95,7 @@ The API tier is stateless — scale by adding nodes behind the nginx upstream. S
 server/                 # FastAPI backend
   api/                  #   REST endpoints (workloads, attestation, audit, kbs, signing, health)
   auth/                 #   Authentication and RBAC
-  backends/             #   Attestation backend adapters (keylime, cosign, trustee, rekor)
+  backends/             #   Attestation backend adapters (keylime, cosign, mock_attestation, rekor, falco, measured_boot)
   kbs/                  #   Key Broker Service gate logic
   models/               #   SQLAlchemy models and Pydantic schemas
   policy/               #   Policy engine (rules-based, OPA-compatible interface)
@@ -115,17 +115,17 @@ deploy/
   nginx/                #   Reverse proxy config with upstream failover
   ansible/              #   Deployment automation (ansible-freeipa pattern)
   multi-node/           #   Horizontal scaling example
-tests/                  # 84 backend tests (unit + integration)
+tests/                  # ~250 backend tests (unit + integration)
 ```
 
 ## State Machine
 
-Workloads follow the Mubeen 7-state machine:
+Workloads follow the 8-state machine:
 
 ```
 registered ──► attesting ──► healthy ──► stale ──► failed
                   ▲              │                    │
-                  │              │                    ▼
+                  │              ├─► rotating         ▼
                   │              ▼            under_remediation
                   │           revoked
                   │              ▲

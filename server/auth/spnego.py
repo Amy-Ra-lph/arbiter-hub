@@ -25,11 +25,9 @@ except ImportError:
     logger.info("gssapi not installed — SPNEGO auth unavailable")
 
 
-# Principal-to-role mapping: host/ principals get service role, others get viewer
 _PRINCIPAL_ROLE_MAP = {
-    "host/": [Role.ADMIN],
-    "HTTP/": [Role.ADMIN],
-    "admin": [Role.ADMIN],
+    "host/": [Role.OPERATOR],
+    "HTTP/": [Role.OPERATOR],
 }
 
 
@@ -88,5 +86,5 @@ class SPNEGOProvider:
             principal=principal,
             actor_type="service" if "/" in short_name else "user",
             roles=_roles_for_principal(short_name),
-            scopes=["openid", "profile", "attestation-admin"],
+            scopes=["openid", "profile"],
         )

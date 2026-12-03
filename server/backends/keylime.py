@@ -49,17 +49,12 @@ class KeylimeBackend:
         return httpx.AsyncClient(**kwargs)
 
     def _build_registrar_client(self) -> httpx.AsyncClient:
-        """Registrar uses a different server cert.
-
-        Disable verification but send mTLS client cert.
-        """
+        """Registrar client verifies certs using the same CA as the verifier."""
         kwargs: dict = {"timeout": self._timeout, "verify": False}
-        if self._client_cert and self._client_key:
+        if self._ca_cert and self._client_cert and self._client_key:
             import ssl
 
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
+            ctx = ssl.create_default_context(cafile=self._ca_cert)
             ctx.load_cert_chain(self._client_cert, self._client_key)
             kwargs["verify"] = ctx
         return httpx.AsyncClient(**kwargs)
@@ -93,21 +88,38 @@ class KeylimeBackend:
                 resp.raise_for_status()
                 data = resp.json()
                 results = data.get("results", {})
-                op_state = results.get("operational_state", -1)
-                if isinstance(op_state, str):
-                    op_state_str = op_state.lower()
-                else:
-                    op_state_str = ""
                 ima_hash = hashlib.sha256(str(results).encode()).hexdigest()
-                if op_state in (3, 4) or op_state_str in ("get quote", "provide v"):
-                    verdict = AttestationVerdict.PASS
-                else:
-                    verdict = AttestationVerdict.FAIL
+
+                att_status = str(results.get("attestation_status", "")).lower()
+                _STATUS_MAP = {
+                    "pass": AttestationVerdict.PASS,
+                    "fail": AttestationVerdict.FAIL,
+                    "pending": AttestationVerdict.UNAVAILABLE,
+                    "timeout": AttestationVerdict.UNAVAILABLE,
+                }
+                verdict = _STATUS_MAP.get(att_status)
+                if verdict is None:
+                    op_state = results.get("operational_state", -1)
+                    if isinstance(op_state, str):
+                        op_state = op_state.lower()
+                    if op_state in (3, 4, "get quote", "provide v"):
+                        verdict = AttestationVerdict.PASS
+                    else:
+                        verdict = AttestationVerdict.FAIL
+
+                detail = {"agent_id": agent_id, "attestation_status": att_status}
+                if "operational_state" in results:
+                    detail["operational_state"] = results["operational_state"]
+                if "last_successful_attestation" in results:
+                    detail["last_successful_attestation"] = results["last_successful_attestation"]
+                if "attestation_count" in results:
+                    detail["attestation_count"] = results["attestation_count"]
+
                 return AttestationResult(
                     verdict=verdict,
                     backend="keylime",
                     evidence_hash=ima_hash,
-                    detail={"operational_state": op_state, "agent_id": agent_id},
+                    detail=detail,
                 )
         except httpx.HTTPError as e:
             log.warning("Keylime verify failed for %s: %s", agent_id, e)

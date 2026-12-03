@@ -35,6 +35,7 @@ def test_backend_type_enum():
         "rekor",
         "falco",
         "measured_boot",
+        "mock_attestation",
     }
 
 

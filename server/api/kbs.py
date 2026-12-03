@@ -128,21 +128,27 @@ async def retrieve_secret(
     wl_result = await session.execute(wl_stmt)
     workload = wl_result.scalar_one_or_none()
 
-    if workload:
-        age = 0.0
-        if workload.last_attested_at:
-            age = (datetime.now(UTC) - workload.last_attested_at).total_seconds()
-        else:
-            age = float("inf")
-        gate = await check_kbs_gate(
-            workload_state=workload.current_state,
-            attestation_age_seconds=age,
-            policy_engine=None,
-            subject=caller.principal,
-            resource=f"{repo}/{secret_type}/{tag}",
+    if not workload:
+        raise HTTPException(
+            status_code=403, detail="caller is not a registered workload"
         )
-        if not gate.allowed:
-            raise HTTPException(status_code=403, detail=gate.reason)
+
+    age = 0.0
+    if workload.last_attested_at:
+        age = (datetime.now(UTC) - workload.last_attested_at).total_seconds()
+    else:
+        age = float("inf")
+    gate = await check_kbs_gate(
+        workload_state=workload.current_state,
+        attestation_age_seconds=age,
+        policy_engine=None,
+        subject=caller.principal,
+        resource=f"{repo}/{secret_type}/{tag}",
+        max_attestation_age=settings.kbs_max_attestation_age,
+        required_state=secret.required_state,
+    )
+    if not gate.allowed:
+        raise HTTPException(status_code=403, detail=gate.reason)
 
     key = _load_encryption_key()
     plaintext = decrypt_secret(secret.encrypted_value, key)
