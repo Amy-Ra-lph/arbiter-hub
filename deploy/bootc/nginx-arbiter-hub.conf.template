@@ -6,12 +6,70 @@ server {
     ssl_certificate_key /etc/pki/arbiter/server.key;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
-    location /api/ {
-        proxy_pass http://127.0.0.1:__API_PORT__/api/;
+    # Falco alert route carries the /api prefix itself.
+    location = /api/alerts/falco {
+        proxy_pass http://127.0.0.1:__API_PORT__/api/alerts/falco;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:__API_PORT__/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location = /spire-bundle.crt {
+        root /var/www/spire;
+        default_type application/x-pem-file;
+        add_header Cache-Control "no-store";
+    }
+
+    location = /.well-known/spire-jwks.json {
+        root /var/www/spire;
+        default_type application/json;
+        add_header Cache-Control "no-store";
+    }
+
+    # enforcement-mcp sidecar on agent node (streamable-HTTP MCP)
+    location /mcp/enforcement {
+        proxy_pass http://__AGENT_HOST__:__ENFORCEMENT_MCP_PORT__/mcp;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+    # linux-mcp sidecar on agent node (streamable-HTTP MCP)
+    location /mcp/linux {
+        proxy_pass http://__AGENT_HOST__:__LINUX_MCP_PORT__/mcp;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+    # Hub MCP server (arbiter-hub-mcp, local)
+    location = /mcp {
+        proxy_pass http://127.0.0.1:__MCP_PORT__/mcp;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
     }
 
     location /mcp/ {
@@ -21,6 +79,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_buffering off;
     }
 
     location / {
