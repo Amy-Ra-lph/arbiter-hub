@@ -40,11 +40,22 @@ class DefaultSettings:
 
 
 @dataclass(frozen=True)
+class IdMSettings:
+    url: str
+    realm: str
+    auth_method: str = "password"
+    admin_user: str = "admin"
+    keytab: str | None = None
+    principal: str | None = None
+
+
+@dataclass(frozen=True)
 class AppConfig:
     hub: HubSettings
     auth: AuthSettings
     defaults: DefaultSettings
     source: Path
+    idm: IdMSettings | None = None
 
 
 def _candidate_paths(explicit: Path | None, env: Mapping[str, str]) -> list[Path]:
@@ -139,4 +150,25 @@ def load_config(path: Path | str | None = None, env: Mapping[str, str] | None = 
         realm=str(defaults_data.get("realm", DefaultSettings().realm)),
         target_host=str(defaults_data.get("target_host", DefaultSettings().target_host)),
     )
-    return AppConfig(hub=hub, auth=auth, defaults=defaults, source=source)
+    idm = _load_idm(data.get("idm"), source)
+    return AppConfig(hub=hub, auth=auth, defaults=defaults, source=source, idm=idm)
+
+
+def _load_idm(idm_data: Mapping[str, Any] | None, source: Path) -> IdMSettings | None:
+    if idm_data is None:
+        return None
+    url = _strip(_require(idm_data, "url", "idm", source))
+    realm = _require(idm_data, "realm", "idm", source)
+    auth_method = str(idm_data.get("auth_method", "password"))
+    if auth_method not in ("password", "keytab"):
+        raise ConfigError(
+            f"{source}: [idm] auth_method must be 'password' or 'keytab', got {auth_method!r}"
+        )
+    return IdMSettings(
+        url=url,
+        realm=realm,
+        auth_method=auth_method,
+        admin_user=str(idm_data.get("admin_user", "admin")),
+        keytab=str(idm_data["keytab"]) if idm_data.get("keytab") else None,
+        principal=str(idm_data["principal"]) if idm_data.get("principal") else None,
+    )

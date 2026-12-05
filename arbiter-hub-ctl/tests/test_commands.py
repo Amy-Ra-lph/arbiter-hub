@@ -314,6 +314,76 @@ def test_api_error_reports_status_and_body(tmp_path, monkeypatch):
     assert "unavailable" in result.output
 
 
+CONFIG_WITH_IDM = CONFIG_TEMPLATE + """
+[idm]
+url = "https://idm.example.test"
+realm = "ARBITER.DEMO"
+admin_user = "admin"
+"""
+
+
+def make_idm_config(tmp_path):
+    path = tmp_path / "config-idm.toml"
+    path.write_text(CONFIG_WITH_IDM)
+    return path
+
+
+class FakeIPAProvider:
+    instances = []
+
+    def __init__(self, url, verify=False):
+        self.url = url
+        self.logins = []
+        self.ensure_calls = []
+        FakeIPAProvider.instances.append(self)
+
+    async def login(self, http, username, password):
+        self.logins.append((username, password))
+
+    async def ensure_service(self, http, principal):
+        self.ensure_calls.append(principal)
+        return {"created": True, "principal": principal}
+
+
+def test_enroll_with_idm_config_creates_ipa_service(tmp_path, fake_client, monkeypatch):
+    FakeIPAProvider.instances = []
+    monkeypatch.setattr(cli, "IPAClient", FakeIPAProvider)
+    monkeypatch.setenv("ARBITER_IDM_ADMIN_PASSWORD", "Secret123!")
+
+    result = invoke(["workload", "enroll", "--name", "compliance-scanner"], make_idm_config(tmp_path))
+
+    assert result.exit_code == 0
+    assert "IPA: service/compliance-scanner@ARBITER.DEMO (created)" in result.output
+    assert "Enrolled: compliance-scanner" in result.output
+    provider = FakeIPAProvider.instances[0]
+    assert provider.url == "https://idm.example.test"
+    assert provider.logins == [("admin", "Secret123!")]
+    assert provider.ensure_calls == ["service/compliance-scanner@ARBITER.DEMO"]
+
+
+def test_enroll_without_idm_config_skips_ipa(tmp_path, fake_client):
+    result = invoke(["workload", "enroll", "--name", "compliance-scanner"], make_config(tmp_path))
+
+    assert result.exit_code == 0
+    assert "IPA: skipped (no [idm] config)" in result.output
+    assert "Enrolled: compliance-scanner" in result.output
+
+
+def test_enroll_reports_existing_ipa_principal(tmp_path, fake_client, monkeypatch):
+    class DuplicateIPA(FakeIPAProvider):
+        async def ensure_service(self, http, principal):
+            self.ensure_calls.append(principal)
+            return {"created": False, "principal": principal, "detail": "already exists"}
+
+    monkeypatch.setattr(cli, "IPAClient", DuplicateIPA)
+    monkeypatch.setenv("ARBITER_IDM_ADMIN_PASSWORD", "Secret123!")
+
+    result = invoke(["workload", "enroll", "--name", "scanner"], make_idm_config(tmp_path))
+
+    assert result.exit_code == 0
+    assert "IPA: service/scanner@ARBITER.DEMO (already exists)" in result.output
+
+
 def test_missing_config_is_reported_gracefully():
     result = CliRunner().invoke(cli.main, ["status", "--config", "/dev/null"])
 

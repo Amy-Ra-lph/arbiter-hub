@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,8 +18,9 @@ from .commands import enroll as enroll_cmd
 from .commands import generate_env as generate_env_cmd
 from .commands import list_cmd, revoke as revoke_cmd, status as status_cmd
 from .config import AppConfig, ConfigError, load_config
+from .providers.ipa import IPAClient, IPAError
 
-HANDLED_ERRORS = (ConfigError, AuthError, HubAPIError, httpx.HTTPError)
+HANDLED_ERRORS = (ConfigError, AuthError, HubAPIError, IPAError, httpx.HTTPError)
 
 
 @contextmanager
@@ -146,10 +148,37 @@ def workload_enroll(ctx, config_path, json_output, verify, name, principal, work
             if backends
             else cfg.defaults.backend_types
         )
-        with _hub_client(cfg, do_verify) as client:
-            result = asyncio.run(
-                enroll_cmd.enroll(client, name, principal, workload_type, backend_types)
+        idm_password = None
+        if cfg.idm is not None:
+            if cfg.idm.auth_method != "password":
+                raise IPAError(
+                    "keytab authentication is not supported by the IPA session provider "
+                    "(P2); set [idm] auth_method = \"password\""
+                )
+            idm_password = os.environ.get("ARBITER_IDM_ADMIN_PASSWORD") or click.prompt(
+                f"IPA password for {cfg.idm.admin_user}@{cfg.idm.realm}", hide_input=True
             )
+
+        with _hub_client(cfg, do_verify) as client:
+
+            async def flow():
+                ipa_client = None
+                ipa_http = None
+                if cfg.idm is not None:
+                    ipa_client = IPAClient(cfg.idm.url, verify=do_verify)
+                    ipa_http = httpx.AsyncClient(verify=do_verify)
+                    await ipa_client.login(ipa_http, cfg.idm.admin_user, idm_password)
+                return await enroll_cmd.enroll(
+                    client,
+                    name,
+                    principal,
+                    workload_type,
+                    backend_types,
+                    ipa_client=ipa_client,
+                    http=ipa_http,
+                )
+
+            result = asyncio.run(flow())
     except HubAPIError as exc:
         if exc.status_code == 409:
             click.echo(f"⚠ Already enrolled: {name}")
