@@ -1,0 +1,31 @@
+---
+- name: Include the common role
+  ansible.builtin.include_role:
+    name: arbiter.hub.common
+
+- name: Request the TLS certificate from IPA
+  ansible.builtin.include_tasks: tls_cert.yml
+
+- name: Configure Kerberos service authentication
+  ansible.builtin.include_tasks: spnego.yml
+
+- name: Configure nginx TLS termination
+  ansible.builtin.include_tasks: nginx.yml
+
+- name: Configure OIDC auth mode and CA trust
+  ansible.builtin.include_tasks: oidc.yml
+
+- name: Configure and start containers
+  ansible.builtin.include_tasks: containers.yml
+
+- name: Apply database migrations
+  ansible.builtin.include_tasks: migrate.yml
+
+- name: Configure the EDA controller
+  ansible.builtin.include_tasks: eda.yml
+
+- name: Configure the SPIRE server
+  ansible.builtin.include_tasks: spire_server.yml
+
+- name: Verify hub health
+  ansible.builtin.include_tasks: health.yml

@@ -1,0 +1,15 @@
+[Container]
+Environment=ARBITER_AUTH_MODE=oidc
+Environment=ARBITER_OIDC_ISSUER={{ arbiter_oidc_issuer }}
+Environment=ARBITER_OIDC_CLIENT_ID={{ arbiter_oidc_client_id }}
+Environment=ARBITER_OIDC_UI_CLIENT_ID={{ arbiter_oidc_ui_client_id }}
+Environment=SSL_CERT_FILE={{ arbiter_combined_ca_path }}
+Volume={{ arbiter_combined_ca_path }}:{{ arbiter_combined_ca_path }}:ro,Z
+Environment=ARBITER_LOCAL_ADMIN_ENABLED=true
+Environment=ARBITER_LOCAL_ADMIN_PASSWORD={{ arbiter_service_password }}
+{% if arbiter_spnego_available | default(false) %}
+Environment=ARBITER_SPNEGO_ENABLED=true
+Environment=ARBITER_SPNEGO_KEYTAB=/etc/arbiter-hub/http.keytab
+Environment=ARBITER_SPNEGO_PRINCIPAL=HTTP/{{ arbiter_hub_hostname }}
+Volume={{ arbiter_spnego_keytab }}:/etc/arbiter-hub/http.keytab:ro,Z
+{% endif %}

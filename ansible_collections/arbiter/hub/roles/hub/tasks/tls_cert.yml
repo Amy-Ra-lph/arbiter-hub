@@ -1,0 +1,39 @@
+---
+- name: Create the certificate directory
+  ansible.builtin.file:
+    path: "{{ arbiter_cert_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Check for an existing server certificate
+  ansible.builtin.stat:
+    path: "{{ arbiter_cert_dir }}/server.crt"
+  register: _arbiter_server_cert
+
+- name: Request a certificate from IPA via certmonger
+  ansible.builtin.command:
+    cmd: >-
+      ipa-getcert request
+      -w
+      -k {{ arbiter_cert_dir }}/server.key
+      -f {{ arbiter_cert_dir }}/server.crt
+      -D {{ arbiter_hub_hostname }}
+      -K HTTP/{{ arbiter_hub_hostname }}
+      -N CN={{ arbiter_hub_hostname }}
+      -C "systemctl reload nginx"
+  when: not _arbiter_server_cert.stat.exists
+  changed_when: true
+
+- name: Ensure the certificate files exist after issuance
+  ansible.builtin.stat:
+    path: "{{ arbiter_cert_dir }}/{{ item }}"
+  loop:
+    - server.crt
+    - server.key
+  register: _arbiter_cert_files
+
+- name: Fail when certmonger did not produce the certificate
+  ansible.builtin.assert:
+    that:
+      - _arbiter_cert_files.results | selectattr('stat.exists') | list | length == 2
+    fail_msg: "certmonger did not create server.crt/server.key — check `getcert list`"

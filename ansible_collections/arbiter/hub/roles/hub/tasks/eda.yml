@@ -1,0 +1,63 @@
+---
+- name: Write the EDA webhook secret file
+  ansible.builtin.copy:
+    dest: /etc/arbiter/webhook-secret
+    content: "{{ arbiter_webhook_secret }}"
+    mode: '0600'
+  no_log: true
+
+- name: Create the EDA inventory directory
+  ansible.builtin.file:
+    path: "{{ arbiter_eda_inventory_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Seed the EDA inventory from the image defaults
+  ansible.builtin.copy:
+    src: /opt/arbiter-eda/inventory/
+    dest: "{{ arbiter_eda_inventory_dir }}/"
+    remote_src: true
+    mode: preserve
+    force: false
+  failed_when: false
+
+- name: Render the EDA inventory
+  ansible.builtin.template:
+    src: eda-inventory.yml.j2
+    dest: "{{ arbiter_eda_inventory_dir }}/hosts.yml"
+    mode: '0600'
+  no_log: true
+
+- name: Render the EDA systemd unit
+  ansible.builtin.template:
+    src: arbiter-eda.service.j2
+    dest: /etc/systemd/system/arbiter-eda.service
+    mode: '0644'
+  no_log: true
+
+- name: Enable and start the EDA controller
+  ansible.builtin.systemd:
+    name: arbiter-eda
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Register the EDA webhook with the Hub API
+  ansible.builtin.uri:
+    url: "http://localhost:{{ arbiter_api_port }}/api/webhooks"
+    method: POST
+    body_format: json
+    headers:
+      Origin: "http://localhost:{{ arbiter_api_port }}"
+    body:
+      url: "http://{{ arbiter_hub_hostname }}:{{ arbiter_eda_port }}/"
+      events: ["state_transition"]
+      secret: "{{ arbiter_webhook_secret }}"
+      active: true
+    status_code: [200, 201, 409]
+  register: _arbiter_webhook
+  until: _arbiter_webhook.status in [200, 201, 409]
+  retries: 10
+  delay: 3
+  changed_when: _arbiter_webhook.status in [200, 201]
+  no_log: true

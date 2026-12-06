@@ -1,0 +1,94 @@
+server {
+    listen 443 ssl;
+    server_name {{ arbiter_hub_hostname }};
+
+    # certmonger (tls_cert.yml) writes the IPA-issued cert here.
+    ssl_certificate     {{ arbiter_cert_dir }}/server.crt;
+    ssl_certificate_key {{ arbiter_cert_dir }}/server.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    # The Falco alert route already carries /api and must not be stripped.
+    location = /api/alerts/falco {
+        proxy_pass http://127.0.0.1:{{ arbiter_api_port }}/api/alerts/falco;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api/ {
+        # The API serves /workloads, /health, ... with no /api prefix.
+        proxy_pass http://127.0.0.1:{{ arbiter_api_port }}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # SPIRE trust bundle for agent bootstrap.
+    location = /spire-bundle.crt {
+        root /var/www/spire;
+        default_type application/x-pem-file;
+        add_header Cache-Control "no-store";
+    }
+
+    # JWKS for ahdapa SPIFFE federation.
+    location = /.well-known/spire-jwks.json {
+        root /var/www/spire;
+        default_type application/json;
+        add_header Cache-Control "no-store";
+    }
+
+    # enforcement-mcp sidecar on the agent node (streamable-HTTP MCP).
+    location /mcp/enforcement {
+        proxy_pass http://{{ arbiter_agent_hostname }}:{{ arbiter_enforcement_mcp_port }}/mcp;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+    # linux-mcp sidecar on the agent node (streamable-HTTP MCP).
+    location /mcp/linux {
+        proxy_pass http://{{ arbiter_agent_hostname }}:{{ arbiter_linux_mcp_port }}/mcp;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+    # MCP streamable-HTTP endpoint lives at /mcp (no trailing slash).
+    location = /mcp {
+        proxy_pass http://127.0.0.1:{{ arbiter_mcp_port }}/mcp;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+    }
+
+    location /mcp/ {
+        proxy_pass http://127.0.0.1:{{ arbiter_mcp_port }}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:{{ arbiter_ui_port }}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}

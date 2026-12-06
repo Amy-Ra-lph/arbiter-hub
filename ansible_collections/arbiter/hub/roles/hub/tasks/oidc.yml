@@ -1,0 +1,46 @@
+---
+- name: Ensure /etc/arbiter exists
+  ansible.builtin.file:
+    path: /etc/arbiter
+    state: directory
+    mode: '0755'
+
+- name: Build the combined CA bundle (system CAs + IPA CA)
+  ansible.builtin.shell: |
+    set -o pipefail
+    {
+      cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem 2>/dev/null || true
+      cat /etc/ipa/ca.crt 2>/dev/null || true
+    } > "{{ arbiter_combined_ca_path }}"
+  args:
+    creates: "{{ arbiter_combined_ca_path }}"
+
+- name: Set CA bundle permissions
+  ansible.builtin.file:
+    path: "{{ arbiter_combined_ca_path }}"
+    mode: '0644'
+
+- name: Set OIDC auth mode facts
+  ansible.builtin.set_fact:
+    _arbiter_oidc_issuer: "{{ arbiter_oidc_issuer }}"
+
+- name: Create the API drop-in directory
+  ansible.builtin.file:
+    path: /etc/containers/systemd/arbiter-hub-api.container.d
+    state: directory
+    mode: '0755'
+
+- name: Render the service-auth drop-in (OIDC + SPNEGO + local admin)
+  ansible.builtin.template:
+    src: service-auth.conf.j2
+    dest: /etc/containers/systemd/arbiter-hub-api.container.d/service-auth.conf
+    mode: '0600'
+  no_log: true
+  notify: daemon reload
+
+- name: Render the auth-mode drop-in (CA trust, UI scopes, alert trust)
+  ansible.builtin.template:
+    src: auth-mode.conf.j2
+    dest: /etc/containers/systemd/arbiter-hub-api.container.d/auth-mode.conf
+    mode: '0600'
+  notify: daemon reload

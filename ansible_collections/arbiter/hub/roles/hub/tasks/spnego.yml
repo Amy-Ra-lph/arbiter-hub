@@ -1,0 +1,53 @@
+---
+- name: Set the SPNEGO availability fact
+  ansible.builtin.set_fact:
+    arbiter_spnego_available: false
+
+- name: Acquire an admin ticket
+  ansible.builtin.command:
+    cmd: kinit admin
+    stdin: "{{ arbiter_ipa_admin_password }}"
+  register: _arbiter_kinit
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Create the hub HTTP service principal (IdM server context)
+  freeipa.ansible_freeipa.ipaservice:
+    ipaadmin_password: "{{ arbiter_ipa_admin_password }}"
+    ipaapi_context: server
+    name: "HTTP/{{ arbiter_hub_hostname }}"
+    force: true
+  delegate_to: "{{ groups['idm'][0] }}"
+  when: _arbiter_kinit.rc == 0
+  no_log: true
+
+- name: Request the service keytab
+  ansible.builtin.command:
+    cmd: >-
+      ipa-getkeytab -s {{ arbiter_idm_hostname }}
+      -p HTTP/{{ arbiter_hub_hostname }}
+      -k {{ arbiter_spnego_keytab }}
+  register: _arbiter_getkeytab
+  changed_when: _arbiter_getkeytab.rc == 0
+  failed_when: false
+  when: _arbiter_kinit.rc == 0
+  no_log: true
+
+- name: Set keytab permissions
+  ansible.builtin.file:
+    path: "{{ arbiter_spnego_keytab }}"
+    owner: root
+    group: root
+    mode: '0640'
+  when: _arbiter_getkeytab.rc | default(1) == 0
+
+- name: Mark SPNEGO available when the keytab is non-empty
+  ansible.builtin.set_fact:
+    arbiter_spnego_available: true
+  when: _arbiter_getkeytab.rc | default(1) == 0
+
+- name: Warn when SPNEGO is unavailable
+  ansible.builtin.debug:
+    msg: "SPNEGO unavailable — the API will use password auth only"
+  when: not arbiter_spnego_available

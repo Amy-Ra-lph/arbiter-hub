@@ -1,0 +1,75 @@
+---
+- name: Create the DB and API drop-in directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - /etc/containers/systemd/arbiter-hub-api.container.d
+    - /etc/containers/systemd/arbiter-hub-db.container.d
+
+- name: Render the database password drop-in
+  ansible.builtin.copy:
+    dest: /etc/containers/systemd/arbiter-hub-db.container.d/password.conf
+    mode: '0600'
+    content: |
+      [Container]
+      Environment=POSTGRESQL_PASSWORD={{ arbiter_db_password }}
+  no_log: true
+  notify: daemon reload
+
+- name: Generate the service and webhook secrets when unset
+  ansible.builtin.set_fact:
+    arbiter_service_password: >-
+      {{ arbiter_service_password | default('', true) | ternary(arbiter_service_password,
+         lookup('ansible.builtin.password', '/dev/null', length=32)) }}
+    arbiter_webhook_secret: >-
+      {{ arbiter_webhook_secret | default('', true) | ternary(arbiter_webhook_secret,
+         lookup('ansible.builtin.password', '/dev/null', length=32)) }}
+  no_log: true
+
+- name: Check the DB password podman secret
+  ansible.builtin.command: podman secret inspect arbiter-hub-db-password
+  register: _arbiter_secret_db
+  changed_when: false
+  failed_when: false
+
+- name: Create the DB password podman secret
+  ansible.builtin.shell: |
+    printf '%s' "{{ arbiter_db_password }}" | podman secret create arbiter-hub-db-password -
+  when: _arbiter_secret_db.rc != 0
+  no_log: true
+  changed_when: true
+
+- name: Check the admin password podman secret
+  ansible.builtin.command: podman secret inspect arbiter-hub-admin-password
+  register: _arbiter_secret_admin
+  changed_when: false
+  failed_when: false
+
+- name: Create the admin password podman secret
+  ansible.builtin.shell: |
+    printf '%s' "{{ arbiter_service_password }}" | podman secret create arbiter-hub-admin-password -
+  when: _arbiter_secret_admin.rc != 0
+  no_log: true
+  changed_when: true
+
+- name: Start the hub quadlet containers
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    daemon_reload: true
+  loop:
+    - arbiter-hub-db
+    - arbiter-hub-api
+    - arbiter-hub-mcp
+    - arbiter-hub-ui
+
+- name: Wait for the API health endpoint
+  ansible.builtin.uri:
+    url: "http://localhost:{{ arbiter_api_port }}/health"
+    status_code: 200
+  register: _arbiter_api_wait
+  until: _arbiter_api_wait.status | default(0) == 200
+  retries: 30
+  delay: 2
