@@ -10,6 +10,10 @@ Wants=network-online.target
 Type=simple
 User=spire
 Group=spire
+# The workload API socket lives at /tmp/spire-agent/public/api.sock and the
+# agent creates it 0777. Re-assert the directory mode on every start so a
+# reboot/tmpfiles cleanup cannot leave the socket world-accessible.
+ExecStartPre=/usr/bin/install -d -m 0750 /tmp/spire-agent /tmp/spire-agent/public
 ExecStart=/usr/local/bin/spire-agent run -config /etc/spire/agent/agent.conf
 Restart=on-failure
 RestartSec=5

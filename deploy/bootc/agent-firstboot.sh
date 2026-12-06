@@ -218,6 +218,17 @@ AmbientCapabilities=cap_sys_ptrace
 SPIRETOK
 
         systemctl daemon-reload
+
+        # Restrict the workload API socket directory. The agent creates the
+        # socket 0777 by default; the enclosing directory is what actually
+        # gates access, so lock it to spire:spire 0750. Root (the governed
+        # agent container and demo scripts) bypasses directory permissions.
+        install -d -m 0750 -o spire -g spire /tmp/spire-agent /tmp/spire-agent/public
+        cat > /etc/tmpfiles.d/spire-agent.conf <<'TMPF'
+d /tmp/spire-agent 0750 spire spire -
+d /tmp/spire-agent/public 0750 spire spire -
+TMPF
+
         systemctl enable --now spire-agent
         echo "SPIRE agent started with join token"
     else
