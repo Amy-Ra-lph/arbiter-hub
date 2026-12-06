@@ -21,8 +21,12 @@
     quiet: true
   when: not ansible_check_mode
 
-- name: Check the Keylime verifier
-  ansible.builtin.command: systemctl is-active keylime_verifier
-  register: _arbiter_health_verifier
-  changed_when: false
-  failed_when: _arbiter_health_verifier.stdout != 'active'
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Assert the Keylime verifier is running
+  ansible.builtin.assert:
+    that:
+      - services['keylime_verifier.service'].state | default('stopped') == 'running'
+    fail_msg: "The Keylime verifier is not running"
+    quiet: true

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """Convert a SPIRE bundle's jwt_authorities SPKI keys into a JWKS document."""
 
 import base64

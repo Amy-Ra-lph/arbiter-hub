@@ -28,31 +28,19 @@
          lookup('ansible.builtin.password', '/dev/null', length=32)) }}
   no_log: true
 
-- name: Check the DB password podman secret
-  ansible.builtin.command: podman secret inspect arbiter-hub-db-password
-  register: _arbiter_secret_db
-  changed_when: false
-  failed_when: false
-
 - name: Create the DB password podman secret
-  ansible.builtin.shell: |
-    printf '%s' "{{ arbiter_db_password }}" | podman secret create arbiter-hub-db-password -
-  when: _arbiter_secret_db.rc != 0
+  containers.podman.podman_secret:
+    name: arbiter-hub-db-password
+    data: "{{ arbiter_db_password }}"
+    state: present
   no_log: true
-  changed_when: true
-
-- name: Check the admin password podman secret
-  ansible.builtin.command: podman secret inspect arbiter-hub-admin-password
-  register: _arbiter_secret_admin
-  changed_when: false
-  failed_when: false
 
 - name: Create the admin password podman secret
-  ansible.builtin.shell: |
-    printf '%s' "{{ arbiter_service_password }}" | podman secret create arbiter-hub-admin-password -
-  when: _arbiter_secret_admin.rc != 0
+  containers.podman.podman_secret:
+    name: arbiter-hub-admin-password
+    data: "{{ arbiter_service_password }}"
+    state: present
   no_log: true
-  changed_when: true
 
 - name: Start the hub quadlet containers
   ansible.builtin.systemd:

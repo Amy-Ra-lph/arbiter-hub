@@ -5,18 +5,15 @@
   changed_when: false
   failed_when: _arbiter_health_ipactl.rc != 0
 
-- name: Check ahdapa service when ahdapa is installed
-  ansible.builtin.command: systemctl is-active ahdapa
-  register: _arbiter_health_ahdapa
-  changed_when: false
-  failed_when: false
-  when: _arbiter_ahdapa_kit_stat.stat.exists | default(false)
+- name: Gather service facts
+  ansible.builtin.service_facts:
 
-- name: Assert ahdapa is running
+- name: Assert ahdapa and httpd are running
   ansible.builtin.assert:
     that:
-      - _arbiter_health_ahdapa.stdout == 'active'
-    fail_msg: "ahdapa is not active ({{ _arbiter_health_ahdapa.stdout }})"
+      - services['ahdapa.service'].state | default('stopped') == 'running'
+      - services['httpd.service'].state | default('stopped') == 'running'
+    fail_msg: "ahdapa or httpd is not running"
     quiet: true
   when:
     - not ansible_check_mode
@@ -32,9 +29,3 @@
   delay: 3
   until: _arbiter_oidc_discovery.status | default(0) == 200
   when: _arbiter_ahdapa_kit_stat.stat.exists | default(false)
-
-- name: Check httpd
-  ansible.builtin.command: systemctl is-active httpd
-  register: _arbiter_health_httpd
-  changed_when: false
-  failed_when: _arbiter_health_httpd.stdout != 'active'

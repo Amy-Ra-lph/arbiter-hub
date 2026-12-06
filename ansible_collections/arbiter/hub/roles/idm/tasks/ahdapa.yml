@@ -92,7 +92,8 @@
          or (_arbiter_existing_client_secret.content | default('') | b64decode | trim)
          or lookup('ansible.builtin.password', '/dev/null', length=43) }}
     _arbiter_ahdapa_admin_password: >-
-      {{ arbiter_ahdapa_admin_password | default('', true) | ternary(arbiter_ahdapa_admin_password, arbiter_ipa_admin_password) }}
+      {{ arbiter_ahdapa_admin_password | default('', true)
+         | ternary(arbiter_ahdapa_admin_password, arbiter_ipa_admin_password) }}
   when: _arbiter_ahdapa_kit_stat.stat.exists
 
 - name: Persist the ahdapa client secret
@@ -190,11 +191,12 @@
     block: |
       [[client]]
       client_id                  = "{{ arbiter_ahdapa_register_client_id }}"
-      client_name                = "{{ arbiter_ahdapa_register_client_name | default(arbiter_ahdapa_register_client_id) }}"
+      client_name = "{{ arbiter_ahdapa_register_client_name | default(arbiter_ahdapa_register_client_id) }}"
       client_secret              = "{{ arbiter_ahdapa_register_client_secret }}"
       token_endpoint_auth_method = "client_secret_basic"
       scopes                     = {{ arbiter_ahdapa_register_scopes | default(['openid', 'profile']) | to_json }}
-      grant_types                = ["authorization_code", "client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"]
+      grant_types = ["authorization_code", "client_credentials",
+                     "urn:ietf:params:oauth:grant-type:token-exchange"]
       redirect_uris              = ["{{ arbiter_ahdapa_register_redirect_uri }}"]
       skip_consent               = true
       allow_token_exchange_actor = true

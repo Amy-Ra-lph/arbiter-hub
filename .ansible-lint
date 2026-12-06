@@ -1,0 +1,11 @@
+---
+profile: production
+exclude_paths:
+  - tests/
+  - deploy/bootc/
+  - docs/
+skip_list:
+  - yaml[line-length]  # yamllint handles this
+  - name[casing]       # allow lowercase task names
+  # Collection-wide naming convention is arbiter_<area>, not per-role prefixes.
+  - var-naming[no-role-prefix]

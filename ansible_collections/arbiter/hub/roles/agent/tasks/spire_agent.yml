@@ -18,21 +18,22 @@
     - arbiter_spire_join_token | length > 0
   block:
     - name: Fetch the SPIRE trust bundle over HTTPS
-      ansible.builtin.command: >-
-        curl -sf --cacert /etc/ipa/ca.crt
-        https://{{ arbiter_hub_hostname }}/spire-bundle.crt
-        -o /var/lib/spire/agent/bootstrap.crt
+      ansible.builtin.get_url:
+        url: "https://{{ arbiter_hub_hostname }}/spire-bundle.crt"
+        dest: /var/lib/spire/agent/bootstrap.crt
+        ca_cert: /etc/ipa/ca.crt
+        mode: '0644'
+        force: true
       register: _arbiter_spire_bundle
-      until: _arbiter_spire_bundle.rc == 0
+      until: _arbiter_spire_bundle is not failed
       retries: 10
       delay: 5
-      changed_when: _arbiter_spire_bundle.rc == 0
       failed_when: false
 
     - name: Fail when the SPIRE bundle could not be fetched
       ansible.builtin.assert:
         that:
-          - _arbiter_spire_bundle.rc == 0
+          - _arbiter_spire_bundle is not failed
         fail_msg: >-
           Could not fetch https://{{ arbiter_hub_hostname }}/spire-bundle.crt.
           Refusing to fall back to the IPA CA — it cannot sign SPIRE SVIDs.
@@ -58,7 +59,9 @@
         content: |
           [Service]
           ExecStart=
-          ExecStart=/usr/local/bin/spire-agent run -config /etc/spire/agent/agent.conf -joinToken {{ arbiter_spire_join_token }}
+          ExecStart=/usr/local/bin/spire-agent run
+            -config /etc/spire/agent/agent.conf
+            -joinToken {{ arbiter_spire_join_token }}
           # The unix workload attestor must read /proc/<pid>/exe of root-owned
           # workloads; without cap_sys_ptrace every fetch fails with
           # "No identity issued".

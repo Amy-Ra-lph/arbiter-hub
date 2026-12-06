@@ -22,8 +22,11 @@
       -keyout {{ _arbiter_local_cert_dir }}/server.key
       -out {{ _arbiter_local_cert_dir }}/server.csr -nodes
       -subj "/CN={{ _arbiter_local_cert_host }}"
-      -addext "subjectAltName=DNS:{{ _arbiter_local_cert_host }},DNS:{{ arbiter_hub_hostname | default(_arbiter_local_cert_host) }}"
+      -addext >-
+      "subjectAltName=DNS:{{ _arbiter_local_cert_host }},
+      DNS:{{ arbiter_hub_hostname | default(_arbiter_local_cert_host) }}"
   when: not _arbiter_local_cert.stat.exists
+  changed_when: not _arbiter_local_cert.stat.exists
 
 - name: Sign the node certificate with the local CA
   ansible.builtin.command:
@@ -37,6 +40,7 @@
       -days {{ arbiter_local_ca_validity_days }}
       -copy_extensions copyall
   when: not _arbiter_local_cert.stat.exists
+  changed_when: not _arbiter_local_cert.stat.exists
 
 - name: Restrict the node key
   ansible.builtin.file:

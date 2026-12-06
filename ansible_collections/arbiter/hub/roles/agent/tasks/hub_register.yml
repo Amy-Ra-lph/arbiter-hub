@@ -31,7 +31,10 @@
         body_format: json
         body:
           username: "{{ (arbiter_idp_type == 'local') | ternary(arbiter_local_admin_user, 'admin') }}"
-          password: "{{ (arbiter_idp_type == 'local') | ternary(arbiter_local_admin_password | default(''), arbiter_service_password | default('')) }}"
+          password: >-
+            {{ (arbiter_idp_type == 'local')
+               | ternary(arbiter_local_admin_password | default(''),
+                         arbiter_service_password | default('')) }}
         validate_certs: false
         status_code: [200, 201]
       register: _arbiter_password_token

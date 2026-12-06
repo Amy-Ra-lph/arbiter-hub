@@ -16,22 +16,14 @@
     quiet: true
   when: not ansible_check_mode
 
-- name: Check nginx
-  ansible.builtin.command: systemctl is-active nginx
-  register: _arbiter_hub_nginx
-  changed_when: false
-  failed_when: _arbiter_hub_nginx.stdout != 'active'
+- name: Gather service facts
+  ansible.builtin.service_facts:
 
-- name: Check EDA controller
-  ansible.builtin.command: systemctl is-active arbiter-eda
-  register: _arbiter_hub_eda
-  changed_when: false
-  failed_when: false
-
-- name: Assert the EDA controller is active
+- name: Assert nginx and the EDA controller are running
   ansible.builtin.assert:
     that:
-      - _arbiter_hub_eda.stdout == 'active'
-    fail_msg: "arbiter-eda is {{ _arbiter_hub_eda.stdout }}"
+      - services['nginx.service'].state | default('stopped') == 'running'
+      - services['arbiter-eda.service'].state | default('stopped') == 'running'
+    fail_msg: "Required hub services are not running"
     quiet: true
   when: not ansible_check_mode

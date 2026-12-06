@@ -1,0 +1,13 @@
+---
+ancestor: null
+releases:
+  0.1.0:
+    release_date: '2026-12-06'
+    changes:
+      major_changes:
+        - Initial release of the arbiter.hub collection covering install,
+          upgrade, rollback, migrate, health and backup for the IdM, Hub and
+          Agent nodes.
+      minor_changes:
+        - Standalone mode (arbiter_idp_type=local) with a local CA and local
+          user authentication.
