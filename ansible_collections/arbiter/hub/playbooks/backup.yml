@@ -1,0 +1,9 @@
+---
+- name: Back up the Hub database
+  hosts: hub
+  become: true
+  tasks:
+    - name: Run the backup task file
+      ansible.builtin.include_role:
+        name: arbiter.hub.migrate
+        tasks_from: backup_db.yml

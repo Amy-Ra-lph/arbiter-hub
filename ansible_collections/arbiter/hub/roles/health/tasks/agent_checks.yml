@@ -1,0 +1,25 @@
+---
+- name: Check the Keylime agent
+  ansible.builtin.command: systemctl is-active keylime_agent
+  register: _arbiter_health_agent_keylime
+  changed_when: false
+  failed_when: _arbiter_health_agent_keylime.stdout != 'active'
+
+- name: Check Falco
+  ansible.builtin.command: systemctl is-active falco-modern-bpf
+  register: _arbiter_health_agent_falco
+  changed_when: false
+  failed_when: _arbiter_health_agent_falco.stdout != 'active'
+
+- name: Check the MCP sidecars
+  ansible.builtin.command: podman ps --format {% raw %}{{ .Names }}{% endraw %}
+  register: _arbiter_health_agent_containers
+  changed_when: false
+
+- name: Assert the MCP sidecars are running
+  ansible.builtin.assert:
+    that:
+      - "'enforcement-mcp' in _arbiter_health_agent_containers.stdout"
+      - "'linux-mcp-server' in _arbiter_health_agent_containers.stdout"
+    fail_msg: "MCP sidecars not running: {{ _arbiter_health_agent_containers.stdout }}"
+    quiet: true

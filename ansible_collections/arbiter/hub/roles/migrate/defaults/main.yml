@@ -1,0 +1,7 @@
+---
+arbiter_api_port: 8400
+arbiter_backup_dir: /var/lib/arbiter-hub/backups
+arbiter_db_password: ""
+arbiter_db_container: arbiter-hub-db
+arbiter_db_name: arbiter
+arbiter_db_user: arbiter

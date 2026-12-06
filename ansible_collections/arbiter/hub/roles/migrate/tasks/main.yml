@@ -1,0 +1,31 @@
+---
+- name: Check the API container state
+  ansible.builtin.command: podman container inspect arbiter-hub-api
+  register: _arbiter_migrate_api
+  changed_when: false
+  failed_when: false
+
+- name: Start the API container for migration
+  ansible.builtin.systemd:
+    name: arbiter-hub-api
+    state: started
+    daemon_reload: true
+  when: _arbiter_migrate_api.rc != 0
+
+- name: Wait for the API health endpoint
+  ansible.builtin.uri:
+    url: "http://localhost:{{ arbiter_api_port }}/health"
+    status_code: 200
+  register: _arbiter_migrate_health
+  until: _arbiter_migrate_health.status | default(0) == 200
+  retries: 30
+  delay: 2
+
+- name: Run the Alembic migration
+  ansible.builtin.command:
+    cmd: >-
+      podman exec -e ALEMBIC_DB_PASSWORD={{ arbiter_db_password }}
+      arbiter-hub-api alembic upgrade head
+  register: _arbiter_migrate_result
+  changed_when: "'Running upgrade' in _arbiter_migrate_result.stdout"
+  no_log: true

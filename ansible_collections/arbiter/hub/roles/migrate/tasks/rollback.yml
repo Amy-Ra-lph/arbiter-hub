@@ -1,0 +1,9 @@
+---
+- name: Roll the schema back one revision
+  ansible.builtin.command:
+    cmd: >-
+      podman exec -e ALEMBIC_DB_PASSWORD={{ arbiter_db_password }}
+      arbiter-hub-api alembic downgrade -1
+  register: _arbiter_downgrade
+  changed_when: "'Running downgrade' in _arbiter_downgrade.stdout"
+  no_log: true
