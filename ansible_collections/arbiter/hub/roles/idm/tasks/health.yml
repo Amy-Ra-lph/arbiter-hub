@@ -18,7 +18,9 @@
       - _arbiter_health_ahdapa.stdout == 'active'
     fail_msg: "ahdapa is not active ({{ _arbiter_health_ahdapa.stdout }})"
     quiet: true
-  when: _arbiter_ahdapa_kit_stat.stat.exists | default(false)
+  when:
+    - not ansible_check_mode
+    - _arbiter_ahdapa_kit_stat.stat.exists | default(false)
 
 - name: Check that the OIDC discovery document is served
   ansible.builtin.uri:

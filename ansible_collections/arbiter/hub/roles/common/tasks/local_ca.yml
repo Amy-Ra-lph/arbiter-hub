@@ -26,8 +26,10 @@
   ansible.builtin.file:
     path: "{{ arbiter_local_ca_dir }}/ca.key"
     mode: '0600'
+  when: not ansible_check_mode
 
 - name: Publish the local CA certificate for nodes and browsers
   ansible.builtin.file:
     path: "{{ arbiter_local_ca_dir }}/ca.crt"
     mode: '0644'
+  when: not ansible_check_mode

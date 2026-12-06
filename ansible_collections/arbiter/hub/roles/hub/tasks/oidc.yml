@@ -19,6 +19,7 @@
   ansible.builtin.file:
     path: "{{ arbiter_combined_ca_path }}"
     mode: '0644'
+  when: not ansible_check_mode
 
 - name: Set OIDC auth mode facts
   ansible.builtin.set_fact:

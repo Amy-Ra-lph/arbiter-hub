@@ -14,6 +14,7 @@
       - _arbiter_hub_health.json.status == 'ok'
     fail_msg: "Hub API health check failed: {{ _arbiter_hub_health.json | default({}) }}"
     quiet: true
+  when: not ansible_check_mode
 
 - name: Check nginx
   ansible.builtin.command: systemctl is-active nginx
@@ -33,3 +34,4 @@
       - _arbiter_hub_eda.stdout == 'active'
     fail_msg: "arbiter-eda is {{ _arbiter_hub_eda.stdout }}"
     quiet: true
+  when: not ansible_check_mode

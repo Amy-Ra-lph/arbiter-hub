@@ -5,18 +5,24 @@
 
 - name: Configure the Keylime agent and swtpm
   ansible.builtin.include_tasks: keylime_agent.yml
+  when: not ansible_check_mode
 
 - name: Configure Falco
   ansible.builtin.include_tasks: falco.yml
+  when: not ansible_check_mode
 
 - name: Configure the SPIRE agent
   ansible.builtin.include_tasks: spire_agent.yml
+  when: not ansible_check_mode
 
 - name: Deploy the demo workloads and MCP sidecars
   ansible.builtin.include_tasks: workloads.yml
+  when: not ansible_check_mode
 
 - name: Register this node with the Hub API
   ansible.builtin.include_tasks: hub_register.yml
+  when: not ansible_check_mode
 
 - name: Verify agent health
   ansible.builtin.include_tasks: health.yml
+  when: not ansible_check_mode

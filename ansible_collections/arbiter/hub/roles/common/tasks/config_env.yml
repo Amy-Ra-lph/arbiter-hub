@@ -12,6 +12,7 @@
       {{ arbiter_config_env_path }} not found. Inject it via cloud-init
       write_files or set arbiter_config_env_required=false and pass vars
       through inventory/extra-vars.
+  when: arbiter_config_env_required | default(true) | bool
 
 - name: Read config.env
   ansible.builtin.slurp:

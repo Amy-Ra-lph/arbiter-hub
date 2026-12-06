@@ -11,6 +11,7 @@
     name: httpd_can_network_connect
     state: true
     persistent: true
+  when: not ansible_check_mode
 
 - name: Enable and start nginx
   ansible.builtin.systemd:

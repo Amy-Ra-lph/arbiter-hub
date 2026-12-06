@@ -19,6 +19,7 @@
       - _arbiter_health_oidc.status | default(0) == 200
     fail_msg: "OIDC discovery failed ({{ _arbiter_health_oidc.status | default('no response') }})"
     quiet: true
+  when: not ansible_check_mode
 
 - name: Check the Keylime verifier
   ansible.builtin.command: systemctl is-active keylime_verifier

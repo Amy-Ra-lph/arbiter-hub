@@ -42,3 +42,4 @@
   ansible.builtin.file:
     path: "{{ _arbiter_local_cert_dir }}/server.key"
     mode: '0600'
+  when: not ansible_check_mode

@@ -13,6 +13,7 @@
       - _arbiter_health_api.json.status | default('') == 'ok'
     fail_msg: "Hub API unhealthy: {{ _arbiter_health_api.json | default(_arbiter_health_api.status | default('no response')) }}"
     quiet: true
+  when: not ansible_check_mode
 
 - name: Check nginx
   ansible.builtin.command: systemctl is-active nginx

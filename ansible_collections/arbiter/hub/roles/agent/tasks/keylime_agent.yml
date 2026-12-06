@@ -60,6 +60,7 @@
         dest: /var/lib/swtpm-bin
         remote_src: true
         mode: '0755'
+      when: not ansible_check_mode
 
     - name: Label the swtpm copy bin_t
       community.general.sefcontext:

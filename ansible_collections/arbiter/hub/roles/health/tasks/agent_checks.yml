@@ -23,3 +23,4 @@
       - "'linux-mcp-server' in _arbiter_health_agent_containers.stdout"
     fail_msg: "MCP sidecars not running: {{ _arbiter_health_agent_containers.stdout }}"
     quiet: true
+  when: not ansible_check_mode
