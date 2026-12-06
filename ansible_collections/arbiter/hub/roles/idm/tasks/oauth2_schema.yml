@@ -1,0 +1,133 @@
+---
+# The bundled ipa-oauth2 plugin requires its objectClasses in 389-DS, otherwise
+# the WebUI json_metadata call fails with KeyError oauth2Client (903).
+- name: Locate the OAuth2 LDIF schema shipped in the image
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ arbiter_oauth2_schema_candidates }}"
+  register: _arbiter_schema_candidates
+
+- name: Record the schema source path
+  ansible.builtin.set_fact:
+    _arbiter_schema_src: >-
+      {{ (_arbiter_schema_candidates.results | selectattr('stat.exists') | first).item }}
+  when: _arbiter_schema_candidates.results | selectattr('stat.exists') | list | length > 0
+
+- name: Warn when the OAuth2 schema is not present in the image
+  ansible.builtin.debug:
+    msg: "OAuth2 schema source not found — the IPA WebUI OAuth2 pages may break"
+  when: _arbiter_schema_src is not defined
+
+- name: Derive Directory Server paths
+  ansible.builtin.set_fact:
+    _arbiter_ds_instance: "slapd-{{ arbiter_ipa_realm | replace('.', '-') }}"
+    _arbiter_ipa_suffix: "{{ 'dc=' ~ (arbiter_ipa_domain | replace('.', ',dc=')) }}"
+  when: _arbiter_schema_src is defined
+
+- name: Set schema destination path
+  ansible.builtin.set_fact:
+    _arbiter_schema_dst: "/etc/dirsrv/{{ _arbiter_ds_instance }}/schema/80oauth2.ldif"
+    _arbiter_ldapi: "ldapi://{{ ('/run/' ~ _arbiter_ds_instance ~ '.socket') | replace('/', '%2F') }}"
+  when: _arbiter_schema_src is defined
+
+- name: Check whether the schema is already installed
+  ansible.builtin.stat:
+    path: "{{ _arbiter_schema_dst }}"
+  register: _arbiter_schema_dst_stat
+  when: _arbiter_schema_src is defined
+
+- name: Flatten and install the OAuth2 schema (389-DS wants one-line definitions)
+  ansible.builtin.shell: |
+    set -o pipefail
+    sed ':a;N;$!ba;s/\n //g' "{{ _arbiter_schema_src }}" > "{{ _arbiter_schema_dst }}"
+  args:
+    creates: "{{ _arbiter_schema_dst }}"
+  when:
+    - _arbiter_schema_src is defined
+    - not _arbiter_schema_dst_stat.stat.exists
+  notify: restart dirsrv
+
+- name: Set schema file ownership and mode
+  ansible.builtin.file:
+    path: "{{ _arbiter_schema_dst }}"
+    owner: dirsrv
+    group: dirsrv
+    mode: '0440'
+  when: _arbiter_schema_src is defined
+
+- name: Wait for 389-DS to answer over ldapi
+  ansible.builtin.command: "ldapwhoami -Y EXTERNAL -H {{ _arbiter_ldapi }}"
+  register: _arbiter_ldapi_ready
+  until: _arbiter_ldapi_ready.rc == 0
+  retries: 12
+  delay: 5
+  changed_when: false
+  failed_when: false
+  when: _arbiter_schema_src is defined
+
+- name: Ensure the OAuth2 DIT containers exist
+  ansible.builtin.shell: |
+    set -euo pipefail
+    LDAPI="{{ _arbiter_ldapi }}"
+    mk_cont() {
+      dn="$1"; cn="$2"
+      if ldapsearch -Y EXTERNAL -H "$LDAPI" -b "$dn" -s base dn 2>/dev/null | grep -q '^dn:'; then
+        return 0
+      fi
+      ldapadd -Y EXTERNAL -H "$LDAPI" <<LDIF
+    dn: $dn
+    objectClass: top
+    objectClass: nsContainer
+    cn: $cn
+    LDIF
+    }
+    mk_cont "cn=oauth2,{{ _arbiter_ipa_suffix }}" oauth2
+    for c in clients scopes workloads delegations vendors; do
+      mk_cont "cn=$c,cn=oauth2,{{ _arbiter_ipa_suffix }}" "$c"
+    done
+  args:
+    executable: /bin/bash
+  changed_when: false
+  when: _arbiter_ldapi_ready is defined and _arbiter_ldapi_ready.rc == 0
+
+- name: Check for the OAuth2 global config entry
+  ansible.builtin.command: >-
+    ldapsearch -Y EXTERNAL -H {{ _arbiter_ldapi }} -b
+    "cn=config,cn=oauth2,{{ _arbiter_ipa_suffix }}" -s base dn
+  register: _arbiter_oauth2_config
+  changed_when: false
+  failed_when: false
+  when: _arbiter_ldapi_ready is defined and _arbiter_ldapi_ready.rc == 0
+
+- name: Create the OAuth2 global config entry
+  ansible.builtin.shell: |
+    ldapadd -Y EXTERNAL -H "{{ _arbiter_ldapi }}" <<'LDIF'
+    dn: cn=config,cn=oauth2,{{ _arbiter_ipa_suffix }}
+    objectClass: top
+    objectClass: oauth2Config
+    cn: config
+    oauth2Enabled: TRUE
+    oauth2TokenLifetime: 600
+    oauth2SchemaVersion: 3
+    description: Global OAuth2 subsystem configuration
+    LDIF
+  args:
+    executable: /bin/bash
+  when:
+    - _arbiter_ldapi_ready.rc | default(1) == 0
+    - "'dn:' not in _arbiter_oauth2_config.stdout"
+  changed_when: true
+
+# ahdapa's ldapi URI uses the legacy /var/run/dirsrv path; the socket lives in /run.
+- name: Create the legacy /var/run/dirsrv compatibility symlink
+  ansible.builtin.file:
+    src: "/run/{{ _arbiter_ds_instance }}.socket"
+    dest: "/var/run/dirsrv/{{ _arbiter_ds_instance }}.socket"
+    state: link
+  when: _arbiter_schema_src is defined
+
+- name: Ensure /var/run/dirsrv is world-traversable
+  ansible.builtin.file:
+    path: /var/run/dirsrv
+    state: directory
+    mode: '0755'

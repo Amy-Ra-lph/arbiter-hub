@@ -1,0 +1,28 @@
+---
+- name: restart keylime
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+  loop:
+    - keylime_verifier
+    - keylime_registrar
+
+- name: restart ahdapa
+  ansible.builtin.systemd:
+    name: ahdapa
+    state: restarted
+
+- name: restart gssproxy
+  ansible.builtin.systemd:
+    name: gssproxy
+    state: restarted
+
+- name: reload httpd
+  ansible.builtin.systemd:
+    name: httpd
+    state: reloaded
+
+- name: restart dirsrv
+  ansible.builtin.systemd:
+    name: "dirsrv@{{ arbiter_ipa_realm | replace('.', '-') }}"
+    state: restarted

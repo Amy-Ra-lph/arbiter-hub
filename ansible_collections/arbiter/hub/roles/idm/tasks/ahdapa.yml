@@ -1,0 +1,219 @@
+---
+- name: Check for the existing ahdapa config
+  ansible.builtin.stat:
+    path: "{{ arbiter_ahdapa_config }}"
+  register: _arbiter_ahdapa_config_stat
+
+- name: Check for the packaged ahdapa IPA kit
+  ansible.builtin.stat:
+    path: "{{ arbiter_ahdapa_kit }}"
+  register: _arbiter_ahdapa_kit_stat
+
+- name: Deploy ahdapa from the packaged IPA kit
+  when:
+    - not _arbiter_ahdapa_config_stat.stat.exists
+    - _arbiter_ahdapa_kit_stat.stat.exists
+  block:
+    - name: Create /etc/ahdapa
+      ansible.builtin.file:
+        path: /etc/ahdapa
+        state: directory
+        mode: '0755'
+
+    - name: Render ahdapa.toml from the kit with host and realm substitution
+      ansible.builtin.shell: |
+        set -euo pipefail
+        sed -e "s|ipa.example.com|{{ arbiter_idm_hostname }}|g" \
+            -e "s|ipa\.{{ arbiter_ipa_domain }}|{{ arbiter_idm_hostname }}|g" \
+            -e "s|EXAMPLE-COM|{{ arbiter_ipa_realm | replace('.', '-') }}|g" \
+            -e "s|EXAMPLE.COM|{{ arbiter_ipa_realm }}|g" \
+            "{{ arbiter_ahdapa_kit }}/ahdapa.toml" > "{{ arbiter_ahdapa_config }}"
+      args:
+        creates: "{{ arbiter_ahdapa_config }}"
+
+    - name: Set ahdapa.toml mode
+      ansible.builtin.file:
+        path: "{{ arbiter_ahdapa_config }}"
+        mode: '0644'
+
+    - name: Install the ahdapa gssproxy initiator config
+      ansible.builtin.copy:
+        src: "{{ arbiter_ahdapa_kit }}/ahdapa-gssproxy.conf"
+        dest: /etc/gssproxy/20-ahdapa.conf
+        mode: '0644'
+        remote_src: true
+      notify: restart gssproxy
+
+    - name: Install the Apache /idp/ reverse proxy
+      ansible.builtin.copy:
+        src: "{{ arbiter_ahdapa_kit }}/ipa-idp-proxy.conf"
+        dest: /etc/httpd/conf.d/ipa-idp-proxy.conf
+        mode: '0644'
+        remote_src: true
+      notify: reload httpd
+
+    - name: Create ahdapa runtime directories from tmpfiles
+      ansible.builtin.command: systemd-tmpfiles --create ahdapa.conf
+      register: _arbiter_tmpfiles
+      changed_when: false
+      failed_when: false
+
+    - name: Create the ahdapa socket drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/ahdapa.socket.d
+        state: directory
+        mode: '0755'
+
+    - name: Point the ahdapa socket at the unix socket httpd proxies to
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ahdapa.socket.d/unix.conf
+        mode: '0644'
+        content: |
+          [Socket]
+          ListenStream=
+          ListenStream=/run/ahdapa/ahdapa.sock
+          SocketMode=0660
+          SocketGroup=apache
+          DirectoryMode=2750
+      notify: restart ahdapa
+
+- name: Read an existing ahdapa client secret
+  ansible.builtin.slurp:
+    src: /etc/arbiter-hub/ahdapa-client-secret
+  register: _arbiter_existing_client_secret
+  failed_when: false
+  when: _arbiter_ahdapa_kit_stat.stat.exists
+
+- name: Settle the ahdapa client secret
+  ansible.builtin.set_fact:
+    _arbiter_ahdapa_secret: >-
+      {{ arbiter_ahdapa_client_secret
+         | default('', true)
+         or (_arbiter_existing_client_secret.content | default('') | b64decode | trim)
+         or lookup('ansible.builtin.password', '/dev/null', length=43) }}
+    _arbiter_ahdapa_admin_password: >-
+      {{ arbiter_ahdapa_admin_password | default('', true) | ternary(arbiter_ahdapa_admin_password, arbiter_ipa_admin_password) }}
+  when: _arbiter_ahdapa_kit_stat.stat.exists
+
+- name: Persist the ahdapa client secret
+  ansible.builtin.copy:
+    dest: /etc/arbiter-hub/ahdapa-client-secret
+    content: "{{ _arbiter_ahdapa_secret }}"
+    owner: root
+    group: root
+    mode: '0600'
+  when: _arbiter_ahdapa_kit_stat.stat.exists
+  no_log: true
+
+- name: Template the static OAuth2 clients
+  ansible.builtin.template:
+    src: clients.toml.j2
+    dest: "{{ arbiter_ahdapa_clients_toml }}"
+    owner: root
+    group: ahdapa
+    mode: '0640'
+  no_log: true
+  notify: restart ahdapa
+
+- name: Template the static ahdapa users
+  ansible.builtin.template:
+    src: users.toml.j2
+    dest: "{{ arbiter_ahdapa_users_toml }}"
+    owner: root
+    group: ahdapa
+    mode: '0640'
+  no_log: true
+  notify: restart ahdapa
+
+- name: Add the clients/users/federation sections to ahdapa.toml
+  ansible.builtin.blockinfile:
+    path: "{{ arbiter_ahdapa_config }}"
+    block: "{{ lookup('ansible.builtin.template', 'ahdapa.toml.j2') }}"
+    marker: "# {mark} arbiter.hub managed sections"
+    insertafter: EOF
+  when: _arbiter_ahdapa_kit_stat.stat.exists
+  notify: restart ahdapa
+
+- name: Raise the ahdapa auth rate limit
+  ansible.builtin.lineinfile:
+    path: "{{ arbiter_ahdapa_config }}"
+    regexp: '^auth_rate_limit'
+    line: "auth_rate_limit = {{ arbiter_ahdapa_rate_limit }}"
+  when: _arbiter_ahdapa_kit_stat.stat.exists
+  notify: restart ahdapa
+
+- name: Enable and start ahdapa
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop:
+    - ahdapa.socket
+    - ahdapa
+  failed_when: false
+
+- name: Reload httpd for the /idp/ proxy
+  ansible.builtin.systemd:
+    name: httpd
+    state: reloaded
+  failed_when: false
+
+# ── CORS + OPTIONS preflight for browser OIDC ─────────────────────────────
+- name: Deploy the idp CORS config
+  ansible.builtin.copy:
+    dest: /etc/httpd/conf.d/ipa-idp-cors.conf
+    mode: '0644'
+    content: |
+      <Location /idp>
+          Header always set Access-Control-Allow-Origin "*"
+          Header always set Access-Control-Allow-Methods "GET, POST, OPTIONS"
+          Header always set Access-Control-Allow-Headers "Authorization, Content-Type, Accept"
+          Header always set Access-Control-Max-Age "3600"
+      </Location>
+  notify: reload httpd
+
+- name: Add OPTIONS preflight handling to the idp proxy
+  ansible.builtin.lineinfile:
+    path: /etc/httpd/conf.d/ipa-idp-proxy.conf
+    insertafter: 'Require all granted'
+    line: |-
+          RewriteEngine On
+          RewriteCond %{REQUEST_METHOD} =OPTIONS
+          RewriteRule .* - [R=204,L]
+  notify: reload httpd
+
+- name: Register an additional OAuth2 client from config.env
+  ansible.builtin.blockinfile:
+    path: "{{ arbiter_ahdapa_clients_toml }}"
+    marker: "# {mark} arbiter_hub_extra_client {{ arbiter_ahdapa_register_client_id }}"
+    block: |
+      [[client]]
+      client_id                  = "{{ arbiter_ahdapa_register_client_id }}"
+      client_name                = "{{ arbiter_ahdapa_register_client_name | default(arbiter_ahdapa_register_client_id) }}"
+      client_secret              = "{{ arbiter_ahdapa_register_client_secret }}"
+      token_endpoint_auth_method = "client_secret_basic"
+      scopes                     = {{ arbiter_ahdapa_register_scopes | default(['openid', 'profile']) | to_json }}
+      grant_types                = ["authorization_code", "client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"]
+      redirect_uris              = ["{{ arbiter_ahdapa_register_redirect_uri }}"]
+      skip_consent               = true
+      allow_token_exchange_actor = true
+  when:
+    - arbiter_ahdapa_register_client_id | default('') | length > 0
+    - arbiter_ahdapa_register_client_secret | default('') | length > 0
+  no_log: true
+  notify: restart ahdapa
+
+- name: Create the federation HBAC rule
+  ansible.builtin.command:
+    cmd: >-
+      ahdapactl hbac create
+      --name federation-token-exchange
+      --enabled true
+      --user-category true --client-category true --scope-category true
+      --network-category true --device-category true --mfa-bypass true
+      --delegation-target-category true
+  register: _arbiter_hbac
+  changed_when: _arbiter_hbac.rc == 0
+  failed_when: false
+  when: arbiter_spiffe_trust_domain | default('') | length > 0

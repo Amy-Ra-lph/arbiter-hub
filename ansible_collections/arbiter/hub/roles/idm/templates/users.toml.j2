@@ -1,0 +1,7 @@
+# Static users (skip LDAP group lookup).
+[[user]]
+username = "opsadmin"
+password = "{{ _arbiter_ahdapa_admin_password }}"
+name     = "Demo Ops Admin"
+email    = "opsadmin@{{ arbiter_ipa_domain }}"
+groups   = ["admins"]

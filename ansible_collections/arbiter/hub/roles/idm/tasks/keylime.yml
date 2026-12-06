@@ -1,0 +1,79 @@
+---
+- name: Check for the Keylime verifier
+  ansible.builtin.command: command -v keylime_verifier
+  register: _arbiter_keylime_present
+  changed_when: false
+  failed_when: false
+
+- name: Configure Keylime on the IdM node
+  when: _arbiter_keylime_present.rc == 0
+  block:
+    - name: Bind the verifier and registrar to all interfaces
+      ansible.builtin.lineinfile:
+        path: "{{ item }}"
+        regexp: '^ip = "127\.0\.0\.1"'
+        line: 'ip = "0.0.0.0"'
+      loop:
+        - /etc/keylime/verifier.conf
+        - /etc/keylime/registrar.conf
+      notify: restart keylime
+
+    - name: Relax EK certificate verification for swtpm demo TPMs
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/tenant.conf
+        regexp: '^require_ek_cert = True'
+        line: 'require_ek_cert = False'
+      when: not (_arbiter_keylime_tenant_require_ek_cert | bool)
+      notify: restart keylime
+
+    - name: Enable the Keylime registrar and verifier
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        daemon_reload: true
+      loop:
+        - keylime_registrar.service
+        - keylime_verifier.service
+      failed_when: false
+
+    - name: Start the Keylime verifier first (it generates the CV CA)
+      ansible.builtin.systemd:
+        name: keylime_verifier.service
+        state: started
+      failed_when: false
+
+    - name: Wait for the verifier CV CA
+      ansible.builtin.wait_for:
+        path: /var/lib/keylime/cv_ca/cacert.crt
+        timeout: 60
+
+    - name: Start the Keylime registrar
+      ansible.builtin.systemd:
+        name: keylime_registrar.service
+        state: started
+      failed_when: false
+
+    - name: Publish the CV CA under the httpd document root
+      ansible.builtin.file:
+        path: /var/www/keylime
+        state: directory
+        mode: '0755'
+
+    - name: Copy the CV CA for agent bootstrap
+      ansible.builtin.copy:
+        src: /var/lib/keylime/cv_ca/cacert.crt
+        dest: /var/www/keylime/cacert.crt
+        mode: '0644'
+        remote_src: true
+
+    - name: Serve the CV CA at /keylime-ca.crt
+      ansible.builtin.copy:
+        dest: /etc/httpd/conf.d/keylime-ca.conf
+        mode: '0644'
+        content: |
+          Alias /keylime-ca.crt /var/www/keylime/cacert.crt
+          <Directory /var/www/keylime>
+              Require all granted
+              Options -Indexes
+          </Directory>
+      notify: reload httpd
