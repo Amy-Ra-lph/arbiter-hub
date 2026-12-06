@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from server.api.webhooks import dispatch_webhooks
 from server.auth.dependencies import get_caller
 from server.config import settings
+from server.ratelimit import limiter
 from server.models.db import (
     AttestationRecord,
     AttestationVerdict,
@@ -122,6 +123,7 @@ async def _handle_falco_alert(alert: dict, session: AsyncSession) -> dict:
 
 
 @router.post("/api/alerts/falco")
+@limiter.limit("60/minute")
 async def receive_falco_alert(
     alert: dict,
     request: Request,

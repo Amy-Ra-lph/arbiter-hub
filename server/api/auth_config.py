@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from server.auth.dependencies import get_caller
 from server.auth.models import CallerIdentity
 from server.config import settings
+from server.ratelimit import limiter
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,8 @@ class LocalLoginRequest(BaseModel):
 
 
 @router.post("/auth/local")
-async def local_login(body: LocalLoginRequest):
+@limiter.limit("10/minute")
+async def local_login(request: Request, body: LocalLoginRequest):
     if settings.auth_mode != "local" and not settings.local_admin_enabled:
         raise HTTPException(status_code=404, detail="local auth not enabled")
     if not settings.local_admin_password.get_secret_value():

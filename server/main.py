@@ -2,9 +2,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
+from slowapi.middleware import SlowAPIMiddleware
 
 from server.api import (
     alerts,
@@ -23,6 +23,7 @@ from server.api import (
 from server.backends.base import BackendRegistry
 from server.config import settings
 from server.middleware.csrf import CSRFOriginMiddleware
+from server.ratelimit import limiter
 from server.state.scheduler import StalenessScheduler
 from server.telemetry.otel import add_metrics_endpoint, setup_telemetry
 
@@ -103,8 +104,6 @@ async def lifespan(app: FastAPI):
     await scheduler.stop()
 
 
-limiter = Limiter(key_func=get_remote_address)
-
 
 def create_app() -> FastAPI:
     from server.auth.dependencies import validate_auth_mode
@@ -119,6 +118,7 @@ def create_app() -> FastAPI:
     )
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_middleware(SlowAPIMiddleware)
 
     app.add_middleware(
         CSRFOriginMiddleware,

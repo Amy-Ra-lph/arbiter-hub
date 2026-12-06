@@ -2,8 +2,6 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,11 +16,11 @@ from server.models.db import (
     get_session,
 )
 from server.models.schemas import EnrollRequest, EnrollResult
+from server.ratelimit import limiter
 from server.state.machine import InvalidTransitionError, transition
 
 log = logging.getLogger(__name__)
 
-limiter = Limiter(key_func=get_remote_address)
 
 router = APIRouter()
 

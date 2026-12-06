@@ -33,6 +33,7 @@ from server.models.schemas import (
 )
 from server.api.webhooks import dispatch_webhooks
 from server.backends.base import BackendRegistry
+from server.ratelimit import limiter
 from server.state.machine import InvalidTransitionError, transition
 
 log = __import__("logging").getLogger(__name__)
@@ -310,8 +311,10 @@ async def list_policies(
 
 
 @router.post("/workloads", response_model=WorkloadRead, status_code=201)
+@limiter.limit("30/minute")
 async def register_workload(
     body: WorkloadCreate,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     caller: CallerIdentity = require_permission("register_workload"),
 ):
