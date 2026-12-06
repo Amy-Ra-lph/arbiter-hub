@@ -10,3 +10,4 @@
 
 - name: restorecon spire
   ansible.builtin.command: restorecon -R /var/www/spire
+  changed_when: false
