@@ -1,6 +1,11 @@
 [Container]
 Environment=ARBITER_AUTH_MODE=oidc
+Environment=ARBITER_IDP_TYPE={{ arbiter_idp_type }}
+{% if arbiter_idp_type == 'local' %}
+Environment=ARBITER_OIDC_ISSUER=https://{{ arbiter_hub_hostname }}
+{% else %}
 Environment=ARBITER_OIDC_ISSUER=https://{{ arbiter_hub_hostname }}/idp
+{% endif %}
 Environment=ARBITER_OIDC_CLIENT_ID=arbiter-hub
 Environment=ARBITER_OIDC_UI_CLIENT_ID=arbiter-hub-ui
 # Spaces must be quoted or Quadlet truncates the value to its first word.

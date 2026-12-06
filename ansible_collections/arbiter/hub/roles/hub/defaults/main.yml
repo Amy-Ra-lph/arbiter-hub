@@ -29,3 +29,8 @@ arbiter_spire_workloads:
   - spiffe://{{ arbiter_spire_trust_domain }}/workload/enforcement-mcp
 arbiter_container_images: []
 arbiter_skip_ipa_client: false
+arbiter_idp_type: ahdapa
+arbiter_local_admin_user: admin
+arbiter_local_admin_password: ""
+arbiter_local_jwt_secret: ""
+arbiter_local_jwt_expiry: 3600

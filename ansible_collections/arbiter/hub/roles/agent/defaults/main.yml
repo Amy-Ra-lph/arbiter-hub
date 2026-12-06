@@ -20,3 +20,7 @@ arbiter_mcp_images:
 arbiter_enforcement_mcp_port: 8900
 arbiter_linux_mcp_port: 8000
 arbiter_skip_ipa_client: false
+arbiter_idp_type: ahdapa
+arbiter_local_admin_user: admin
+arbiter_local_admin_password: ""
+arbiter_oidc_client_secret: ""

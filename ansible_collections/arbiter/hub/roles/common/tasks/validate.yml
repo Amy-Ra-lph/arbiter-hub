@@ -23,3 +23,11 @@
     fail_msg: "The demo password Secret123! is rejected when arbiter_deployment_mode=production"
     quiet: true
   when: arbiter_deployment_mode == 'production'
+
+- name: Validate standalone-mode variables
+  ansible.builtin.assert:
+    that:
+      - arbiter_local_admin_password | default('') | length > 0
+    fail_msg: "ARBITER_LOCAL_ADMIN_PASSWORD is required when arbiter_idp_type=local"
+    quiet: true
+  when: arbiter_idp_type == 'local'

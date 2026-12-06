@@ -11,7 +11,6 @@ Enable via ARBITER_AUTH_MODE=local or ARBITER_LOCAL_ADMIN_ENABLED=true
 import hashlib
 import hmac
 import logging
-import secrets
 import time
 
 import jwt as pyjwt
@@ -84,3 +83,13 @@ class LocalAuthProvider:
             roles=claims.get("roles", [Role.ADMIN]),
             scopes=claims.get("scope", "").split(),
         )
+
+
+def hash_local_user_password(password: str, username: str) -> str:
+    """Hash a standalone user's password (PBKDF2-SHA256, per-user salt)."""
+    return _hash_password(password, f"arbiter-hub-local-user:{username}")
+
+
+def verify_local_user_password(password: str, username: str, stored_hash: str) -> bool:
+    candidate = hash_local_user_password(password, username)
+    return hmac.compare_digest(candidate, stored_hash)

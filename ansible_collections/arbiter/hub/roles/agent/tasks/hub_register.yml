@@ -30,14 +30,16 @@
         method: POST
         body_format: json
         body:
-          username: admin
-          password: "{{ arbiter_service_password | default('') }}"
+          username: "{{ (arbiter_idp_type == 'local') | ternary(arbiter_local_admin_user, 'admin') }}"
+          password: "{{ (arbiter_idp_type == 'local') | ternary(arbiter_local_admin_password | default(''), arbiter_service_password | default('')) }}"
         validate_certs: false
         status_code: [200, 201]
       register: _arbiter_password_token
       failed_when: false
       no_log: true
-      when: _arbiter_spnego_token.stdout | default('') | length == 0
+      when: >-
+        arbiter_idp_type == 'local'
+        or (_arbiter_spnego_token.stdout | default('') | length == 0)
 
     - name: Record the password-grant token
       ansible.builtin.set_fact:

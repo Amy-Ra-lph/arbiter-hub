@@ -11,7 +11,9 @@
       ansible.builtin.lineinfile:
         path: /etc/keylime/agent.conf
         regexp: '^registrar_ip'
-        line: 'registrar_ip = "{{ arbiter_idm_hostname }}"'
+        line: >-
+          registrar_ip = "{{ (arbiter_idp_type == 'local') | ternary(arbiter_hub_hostname, arbiter_idm_hostname) }}"
+
       notify: restart keylime agent
 
     - name: Bind the agent API to all interfaces
@@ -114,7 +116,7 @@
 - name: Fetch the Keylime CV CA from the IdM node
   ansible.builtin.command: >-
     curl -sf --cacert /etc/ipa/ca.crt
-    https://{{ arbiter_idm_hostname }}/keylime-ca.crt
+    https://{{ (arbiter_idp_type == 'local') | ternary(arbiter_hub_hostname, arbiter_idm_hostname) }}/keylime-ca.crt
     -o {{ arbiter_keylime_cv_ca }}
   register: _arbiter_cv_ca
   changed_when: _arbiter_cv_ca.rc == 0
@@ -130,7 +132,7 @@
 
 - name: Warn when the CV CA could not be fetched
   ansible.builtin.debug:
-    msg: "Could not fetch the Keylime CV CA from https://{{ arbiter_idm_hostname }}/keylime-ca.crt"
+    msg: "Could not fetch the Keylime CV CA from https://{{ (arbiter_idp_type == 'local') | ternary(arbiter_hub_hostname, arbiter_idm_hostname) }}/keylime-ca.crt"
   when: _arbiter_cv_ca.rc | default(1) != 0
 
 - name: Enable and start the Keylime agent

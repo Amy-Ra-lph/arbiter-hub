@@ -1,0 +1,44 @@
+---
+- name: Derive the node certificate paths
+  ansible.builtin.set_fact:
+    _arbiter_local_cert_dir: /etc/pki/arbiter-hub
+    _arbiter_local_cert_host: "{{ arbiter_node_hostname | default(ansible_fqdn) }}"
+
+- name: Create the node certificate directory
+  ansible.builtin.file:
+    path: "{{ _arbiter_local_cert_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Check for an existing node certificate
+  ansible.builtin.stat:
+    path: "{{ _arbiter_local_cert_dir }}/server.crt"
+  register: _arbiter_local_cert
+
+- name: Generate the node key and CSR
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1
+      -keyout {{ _arbiter_local_cert_dir }}/server.key
+      -out {{ _arbiter_local_cert_dir }}/server.csr -nodes
+      -subj "/CN={{ _arbiter_local_cert_host }}"
+      -addext "subjectAltName=DNS:{{ _arbiter_local_cert_host }},DNS:{{ arbiter_hub_hostname | default(_arbiter_local_cert_host) }}"
+  when: not _arbiter_local_cert.stat.exists
+
+- name: Sign the node certificate with the local CA
+  ansible.builtin.command:
+    cmd: >-
+      openssl x509 -req
+      -in {{ _arbiter_local_cert_dir }}/server.csr
+      -CA {{ arbiter_local_ca_dir }}/ca.crt
+      -CAkey {{ arbiter_local_ca_dir }}/ca.key
+      -CAcreateserial
+      -out {{ _arbiter_local_cert_dir }}/server.crt
+      -days {{ arbiter_local_ca_validity_days }}
+      -copy_extensions copyall
+  when: not _arbiter_local_cert.stat.exists
+
+- name: Restrict the node key
+  ansible.builtin.file:
+    path: "{{ _arbiter_local_cert_dir }}/server.key"
+    mode: '0600'

@@ -14,3 +14,12 @@ arbiter_skip_ipa_client: false
 arbiter_idm_hostname: ""
 arbiter_node_hostname: "{{ ansible_fqdn }}"
 arbiter_config_env_overrides: false   # true: config.env values replace inventory vars
+arbiter_idp_type: ahdapa              # ahdapa | keycloak | local
+arbiter_oidc_realm: ""
+arbiter_local_ca_dir: /var/lib/arbiter-hub/ca
+arbiter_local_ca_cn: "Arbiter Hub Local CA"
+arbiter_local_ca_validity_days: 3650
+arbiter_local_admin_user: admin
+arbiter_local_admin_password: ""       # REQUIRED when idp_type=local
+arbiter_local_jwt_secret: ""           # generated when empty
+arbiter_local_jwt_expiry: 3600

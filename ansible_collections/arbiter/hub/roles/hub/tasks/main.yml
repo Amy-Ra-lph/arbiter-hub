@@ -5,9 +5,15 @@
 
 - name: Request the TLS certificate from IPA
   ansible.builtin.include_tasks: tls_cert.yml
+  when: arbiter_idp_type != 'local'
 
 - name: Configure Kerberos service authentication
   ansible.builtin.include_tasks: spnego.yml
+  when: arbiter_idp_type != 'local'
+
+- name: Configure standalone local authentication
+  ansible.builtin.include_tasks: local_auth.yml
+  when: arbiter_idp_type == 'local'
 
 - name: Configure nginx TLS termination
   ansible.builtin.include_tasks: nginx.yml
@@ -20,6 +26,10 @@
 
 - name: Apply database migrations
   ansible.builtin.include_tasks: migrate.yml
+
+- name: Deploy Keylime on the Hub node (standalone)
+  ansible.builtin.include_tasks: keylime_local.yml
+  when: arbiter_idp_type == 'local'
 
 - name: Configure the EDA controller
   ansible.builtin.include_tasks: eda.yml
