@@ -252,5 +252,87 @@ def workload_generate_env(ctx, config_path, json_output, verify, workload_id, ou
     click.echo(f"Wrote {path}")
 
 
+@main.group()
+def cluster():
+    """Cluster lifecycle operations (install, upgrade, migrate, rollback)."""
+
+
+def _run_cluster_command(ctx, action, inventory, **kwargs):
+    from .commands import cluster as cluster_cmd
+
+    try:
+        runner = action(cluster_cmd, inventory, **kwargs)
+    except cluster_cmd.ClusterError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        ctx.exit(1)
+        return
+    ctx.exit(0 if cluster_cmd.succeeded(runner) else 1)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.option("--tags", default=None, help="Limit to roles: idm,hub,agent")
+@click.pass_context
+def install(ctx, inventory, tags):
+    """Install the Arbiter Hub cluster."""
+    from .commands import cluster as cluster_cmd
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.install(inv, **kw), inventory, tags=tags)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.option("--version", default=None, help="Target version tag")
+@click.pass_context
+def upgrade(ctx, inventory, version):
+    """Upgrade the Arbiter Hub cluster."""
+    from .commands import cluster as cluster_cmd
+
+    _run_cluster_command(
+        ctx, lambda mod, inv, **kw: mod.upgrade(inv, **kw), inventory, version=version
+    )
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.pass_context
+def rollback(ctx, inventory):
+    """Roll back the last upgrade."""
+    from .commands import cluster as cluster_cmd
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.rollback(inv, **kw), inventory)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.pass_context
+def migrate(ctx, inventory):
+    """Apply schema migrations."""
+    from .commands import cluster as cluster_cmd
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.migrate(inv, **kw), inventory)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.pass_context
+def health(ctx, inventory):
+    """Run the cluster health check."""
+    from .commands import cluster as cluster_cmd
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.health(inv, **kw), inventory)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.option("--output", default=None, help="Backup output directory")
+@click.pass_context
+def backup(ctx, inventory, output):
+    """Back up the Hub database."""
+    from .commands import cluster as cluster_cmd
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.backup(inv, **kw), inventory, output=output)
+
+
 if __name__ == "__main__":
     main()
