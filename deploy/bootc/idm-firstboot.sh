@@ -176,7 +176,7 @@ client_secret              = "${AHDAPA_CLIENT_SECRET}"
 token_endpoint_auth_method = "client_secret_basic"
 scopes                     = ["openid", "profile", "attestation-admin", "attestation-operator", "attestation-viewer", "attestation-agent", "attestation-pipeline"]
 grant_types                = ["authorization_code", "client_credentials"]
-redirect_uris              = ["https://hub.arbiter.demo/", "https://hub.arbiter.demo/auth/callback", "https://hub.arbiter.demo/api/auth/callback"]
+redirect_uris              = ["https://${HUB_HOSTNAME:-hub.arbiter.demo}/", "https://${HUB_HOSTNAME:-hub.arbiter.demo}/auth/callback", "https://${HUB_HOSTNAME:-hub.arbiter.demo}/api/auth/callback"]
 skip_consent               = true
 
 # Zero-credential SPIFFE exchange: Basic auth is client_id:<JWT SVID>
@@ -199,7 +199,7 @@ client_name                = "Arbiter Hub Web UI"
 token_endpoint_auth_method = "none"
 scopes                     = ["openid", "profile", "offline_access", "attestation-admin", "attestation-operator", "attestation-viewer", "attestation-agent", "attestation-pipeline"]
 grant_types                = ["authorization_code", "refresh_token"]
-redirect_uris              = ["https://hub.arbiter.demo/", "https://hub.arbiter.demo/auth/callback", "http://hub.arbiter.demo:8080/"]
+redirect_uris              = ["https://${HUB_HOSTNAME:-hub.arbiter.demo}/", "https://${HUB_HOSTNAME:-hub.arbiter.demo}/auth/callback"]
 skip_consent               = true
 CLIENTS
     chown root:ahdapa /etc/ahdapa/clients.toml
