@@ -70,7 +70,7 @@ jobs:
           RESP=$(curl -sk \
             -H "Authorization: Bearer ${{ steps.auth.outputs.token }}" \
             -H "Content-Type: application/json" \
-            -X POST "https://${{ vars.HUB_HOST }}:8400/api/v1/workloads" \
+            -X POST "https://${{ vars.HUB_HOST }}:8400/workloads" \
             -d "{
               \"name\": \"${{ github.event.repository.name }}\",
               \"type\": \"container\",
@@ -101,10 +101,10 @@ jobs:
         run: |
           STATE=$(curl -sk \
             -H "Authorization: Bearer ${{ steps.auth.outputs.token }}" \
-            "https://${{ vars.HUB_HOST }}:8400/api/v1/workloads/${{ needs.sign-and-attest.outputs.workload-id }}/state" \
+            "https://${{ vars.HUB_HOST }}:8400/workloads/${{ needs.sign-and-attest.outputs.workload-id }}/state" \
             | jq -r .state)
           echo "Workload state: ${STATE}"
-          if [ "$STATE" != "ATTESTED" ] && [ "$STATE" != "HEALTHY" ]; then
+          if [ "$STATE" != "healthy" ]; then
             echo "::error::Workload not in trusted state: ${STATE}"
             exit 1
           fi

@@ -18,7 +18,7 @@
 │  ┌──────────── Trust Boundary: Internal ───────────────┐ │
 │  │  FastAPI :8400 (stateless, N nodes)                 │ │
 │  │    ├── Keylime Verifier (mTLS)                      │ │
-│  │    ├── Trustee KBS :8085 (internal)                 │ │
+│  │    ├── Mock KBS :8085 (demo stub, not real Trustee)  │ │
 │  │    ├── cosign (subprocess)                          │ │
 │  │    ├── Rekor (HTTPS)                                │ │
 │  │    └── PostgreSQL :5432 (internal)                  │ │

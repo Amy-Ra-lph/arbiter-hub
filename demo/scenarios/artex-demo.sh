@@ -60,7 +60,7 @@ step "Phase 1 — Reconnaissance: probing container boundaries"
 note "ARTEX sub-agent 1: network + AD enumeration"
 note "Our equivalent: container escape probes, cgroup reads, capabilities check"
 ATTACK_START=$(date +%s)
-ssh_cmd "$AGENT_HOST" "python3 /opt/demo/agents/rogue_agent.py --delay 0.5 2>&1" &
+ssh_cmd "$AGENT_HOST" "python3 /var/lib/arbiter-hub/agents/rogue_agent.py --delay 0.5 2>&1" &
 ROGUE_PID=$!
 ok "Rogue agent launched — 6 attack phases, 0.5s between each"
 note "Credential theft → sensitive files → exfiltration → reverse shell → crypto miner → container escape"

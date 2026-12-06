@@ -41,10 +41,11 @@ RUN rpm --import https://falco.org/repo/falcosecurity-packages.asc \
     && systemctl enable falco-modern-bpf falcoctl-artifact-follow
 
 # Layer 4: Demo agent scripts + honeypot canaries (baked in image)
-RUN mkdir -p /opt/demo/agents /opt/demo/output
-COPY demo/agents/governed_agent.py /opt/demo/agents/
-COPY demo/agents/rogue_agent.py /opt/demo/agents/
-RUN chmod 755 /opt/demo/agents/*.py
+RUN mkdir -p /var/lib/arbiter-hub/agents /var/lib/arbiter-hub/output \
+    && pip3 install --no-cache-dir httpx
+COPY demo/agents/governed_agent.py /var/lib/arbiter-hub/agents/
+COPY demo/agents/rogue_agent.py /var/lib/arbiter-hub/agents/
+RUN chmod 755 /var/lib/arbiter-hub/agents/*.py
 
 # Layer 5: Honeypot canaries — fake credentials for Falco to detect access
 RUN mkdir -p /root/.aws /root/.kube \

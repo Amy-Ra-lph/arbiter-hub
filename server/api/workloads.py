@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +31,11 @@ from server.models.schemas import (
     WorkloadList,
     WorkloadRead,
 )
+from server.api.webhooks import dispatch_webhooks
+from server.backends.base import BackendRegistry
 from server.state.machine import InvalidTransitionError, transition
+
+log = __import__("logging").getLogger(__name__)
 
 router = APIRouter()
 
@@ -53,10 +57,9 @@ async def list_workloads(
     session: AsyncSession = Depends(get_session),
     caller: CallerIdentity = require_permission("read_workload"),
 ):
-    stmt = select(Workload)
-    count_stmt = select(func.count(Workload.id))
+    stmt = select(Workload).where(Workload.deleted_at.is_(None))
+    count_stmt = select(func.count(Workload.id)).where(Workload.deleted_at.is_(None))
 
-    # Apply filters
     if state:
         stmt = stmt.where(Workload.current_state == state)
         count_stmt = count_stmt.where(Workload.current_state == state)
@@ -210,6 +213,8 @@ async def delete_workload(
     session: AsyncSession = Depends(get_session),
     caller: CallerIdentity = require_permission("register_workload"),
 ):
+    from server.auth.models import Role
+
     stmt = select(Workload).where(Workload.id == workload_id)
     result = await session.execute(stmt)
     workload = result.scalar_one_or_none()
@@ -224,16 +229,15 @@ async def delete_workload(
     if not check_scope(caller, scope_key):
         raise HTTPException(status_code=404, detail="workload not found")
 
-    # Delete related records first
-    att_stmt = select(AttestationRecord).where(AttestationRecord.workload_id == workload_id)
-    att_result = await session.execute(att_stmt)
-    for att in att_result.scalars():
-        await session.delete(att)
+    if workload.current_state == WorkloadState.REVOKED:
+        if Role.ADMIN.value not in caller.roles:
+            raise HTTPException(
+                status_code=403,
+                detail="deleting a revoked workload requires attestation-admin role",
+            )
 
-    trans_stmt = select(StateTransition).where(StateTransition.workload_id == workload_id)
-    trans_result = await session.execute(trans_stmt)
-    for trans in trans_result.scalars():
-        await session.delete(trans)
+    now = datetime.now(UTC)
+    workload.deleted_at = now
 
     audit = AuditLog(
         actor=caller.principal,
@@ -241,12 +245,11 @@ async def delete_workload(
         action="delete_workload",
         target_type="workload",
         target_id=workload.id,
-        detail={"principal": workload.ipa_principal},
+        detail={"principal": workload.ipa_principal, "soft_delete": True},
     )
     session.add(audit)
-    await session.delete(workload)
     await session.commit()
-    return {"status": "deleted"}
+    return {"status": "deleted", "deleted_at": now.isoformat()}
 
 
 @router.get("/workloads/{workload_id}/transitions")
@@ -347,6 +350,7 @@ async def register_workload(
 async def revoke_workload(
     workload_id: UUID,
     body: RevokeRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     caller: CallerIdentity = require_permission("revoke_workload"),
 ):
@@ -355,6 +359,7 @@ async def revoke_workload(
     workload = result.scalar_one_or_none()
     if not workload:
         raise HTTPException(status_code=404, detail="workload not found")
+    pre_state = workload.current_state
     try:
         record = await transition(
             session,
@@ -363,10 +368,30 @@ async def revoke_workload(
             triggered_by=caller.principal,
             justification=body.justification,
         )
-        await session.commit()
-        return {"status": "revoked", "transition_id": str(record.id)}
     except InvalidTransitionError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+    registry: BackendRegistry | None = getattr(request.app.state, "backend_registry", None)
+    if registry:
+        for bt in workload.backend_types:
+            try:
+                backend = registry.get(bt)
+                await backend.revoke(workload)
+            except Exception:
+                log.warning("backend %s revoke failed for %s (best-effort)", bt, workload_id)
+
+    await session.commit()
+
+    await dispatch_webhooks(
+        session,
+        "workload.revoked",
+        workload.id,
+        pre_state.value,
+        WorkloadState.REVOKED.value,
+        {"justification": body.justification, "triggered_by": caller.principal},
+    )
+
+    return {"status": "revoked", "transition_id": str(record.id)}
 
 
 @router.post("/workloads/{workload_id}/remediate")

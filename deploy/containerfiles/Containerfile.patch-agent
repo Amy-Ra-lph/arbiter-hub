@@ -1,0 +1,25 @@
+# Patch layer for arbiter agent bootc image
+# Layers agent fixes on top of existing agent image
+#
+# Build from repo root (fix/assessment-response branch):
+#   podman build -t quay.io/rhel-security/arbiter-hub-agent:patched \
+#     -f deploy/containerfiles/Containerfile.patch-agent .
+#
+# Then on agent node:
+#   bootc switch quay.io/rhel-security/arbiter-hub-agent:patched
+#   systemctl reboot
+ARG BASE_IMAGE=quay.io/rhel-security/arbiter-hub-agent:latest
+FROM ${BASE_IMAGE}
+
+# Fix: install httpx (governed_agent.py imports it, was missing)
+RUN pip3 install --no-cache-dir httpx
+
+# Fix: agent scripts at FHS-correct writable path
+RUN mkdir -p /var/lib/arbiter-hub/agents /var/lib/arbiter-hub/output
+COPY demo/agents/governed_agent.py /var/lib/arbiter-hub/agents/
+COPY demo/agents/rogue_agent.py /var/lib/arbiter-hub/agents/
+RUN chmod 755 /var/lib/arbiter-hub/agents/*.py
+
+# Fix: firstboot uses correct paths + container image preference
+COPY deploy/bootc/agent-firstboot.sh /usr/local/sbin/arbiter-agent-firstboot
+RUN chmod 755 /usr/local/sbin/arbiter-agent-firstboot

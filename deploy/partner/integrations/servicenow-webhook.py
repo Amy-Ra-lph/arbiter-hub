@@ -30,16 +30,16 @@ SNOW_USER = os.environ.get("SNOW_USER", "")
 SNOW_PASSWORD = os.environ.get("SNOW_PASSWORD", "")
 SNOW_ASSIGNMENT_GROUP = os.environ.get("SNOW_ASSIGNMENT_GROUP", "Security Operations")
 
-ALERT_STATES = {"SUSPECT", "QUARANTINED", "REVOKED"}
+ALERT_STATES = {"failed", "under_remediation", "revoked"}
 
 SEVERITY_MAP = {
-    "SUSPECT": "3",
-    "QUARANTINED": "2",
-    "REVOKED": "1",
+    "failed": "3",
+    "under_remediation": "2",
+    "revoked": "1",
 }
 
 # Example OCSF v1.3 event payloads for testing:
-EXAMPLE_SUSPECT = {
+EXAMPLE_FAILED = {
     "class_uid": 2001,
     "class_name": "Security Finding",
     "category_uid": 2,
@@ -48,7 +48,7 @@ EXAMPLE_SUSPECT = {
     "activity_id": 1,
     "activity_name": "Create",
     "time": "2026-11-09T15:30:00Z",
-    "message": "Workload state transition: ATTESTED → SUSPECT",
+    "message": "Workload state transition: healthy → failed",
     "finding": {
         "title": "Attestation Failure",
         "desc": "TPM quote verification failed for workload web-frontend",
@@ -67,12 +67,12 @@ EXAMPLE_SUSPECT = {
     },
 }
 
-EXAMPLE_QUARANTINED = {
-    **EXAMPLE_SUSPECT,
+EXAMPLE_UNDER_REMEDIATION = {
+    **EXAMPLE_FAILED,
     "severity_id": 4,
-    "message": "Workload state transition: SUSPECT → QUARANTINED",
+    "message": "Workload state transition: failed → under_remediation",
     "finding": {
-        "title": "Workload Quarantined",
+        "title": "Workload Under Remediation",
         "desc": "IMA measurement mismatch detected on workload db-server",
         "uid": "arbiter-hub-002",
     },
@@ -193,10 +193,10 @@ def main():
         port = int(sys.argv[idx + 1])
 
     if "--test" in sys.argv:
-        print("=== Testing with example SUSPECT event ===")
-        create_snow_incident(EXAMPLE_SUSPECT)
-        print("\n=== Testing with example QUARANTINED event ===")
-        create_snow_incident(EXAMPLE_QUARANTINED)
+        print("=== Testing with example FAILED event ===")
+        create_snow_incident(EXAMPLE_FAILED)
+        print("\n=== Testing with example UNDER_REMEDIATION event ===")
+        create_snow_incident(EXAMPLE_UNDER_REMEDIATION)
         return
 
     print(f"ServiceNow webhook receiver starting on port {port}")

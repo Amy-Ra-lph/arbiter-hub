@@ -17,10 +17,12 @@ async def check_kbs_gate(
     subject: str,
     resource: str,
     max_attestation_age: int = 3600,
+    required_state: WorkloadState = WorkloadState.HEALTHY,
 ) -> GateResult:
-    if workload_state != WorkloadState.HEALTHY:
+    if workload_state != required_state:
         return GateResult(
-            allowed=False, reason=f"workload state is {workload_state.value}, must be healthy"
+            allowed=False,
+            reason=f"workload state is {workload_state.value}, must be {required_state.value}",
         )
 
     if attestation_age_seconds > max_attestation_age:

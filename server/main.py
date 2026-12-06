@@ -46,9 +46,14 @@ async def lifespan(app: FastAPI):
     if settings.falco_healthz_url:
         from server.backends.falco import FalcoBackend
 
+        from server.models.db import async_session
+
         registry.register(
             "falco",
-            FalcoBackend(healthz_url=settings.falco_healthz_url),
+            FalcoBackend(
+                healthz_url=settings.falco_healthz_url,
+                session_factory=async_session,
+            ),
         )
     if settings.measured_boot_enabled and settings.keylime_verifier_url:
         from server.backends.measured_boot import MeasuredBootBackend
@@ -78,15 +83,18 @@ async def lifespan(app: FastAPI):
             ),
         )
     if settings.trustee_url:
-        from server.backends.trustee import TrusteeBackend
+        from server.backends.mock_attestation import MockAttestationBackend
 
         registry.register(
-            "trustee",
-            TrusteeBackend(trustee_url=settings.trustee_url),
+            "mock_attestation",
+            MockAttestationBackend(
+                trustee_url=settings.trustee_url,
+                ca_cert=settings.trustee_ca_cert,
+            ),
         )
     app.state.backend_registry = registry
 
-    scheduler = StalenessScheduler(interval_seconds=30, registry=registry)
+    scheduler = StalenessScheduler(interval_seconds=settings.stale_check_interval_seconds, registry=registry)
     scheduler.start()
     app.state.staleness_scheduler = scheduler
 
@@ -99,6 +107,10 @@ limiter = Limiter(key_func=get_remote_address)
 
 
 def create_app() -> FastAPI:
+    from server.auth.dependencies import validate_auth_mode
+
+    validate_auth_mode(settings.auth_mode)
+
     app = FastAPI(
         title="Arbiter Hub",
         description="Federation hub for workload attestation",

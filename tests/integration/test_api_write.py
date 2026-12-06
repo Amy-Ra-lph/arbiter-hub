@@ -30,6 +30,7 @@ class MockWorkload:
     current_state: WorkloadState = WorkloadState.REGISTERED
     registered_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     last_attested_at: datetime | None = None
+    deleted_at: datetime | None = None
     metadata_: dict = field(default_factory=dict)
 
     # Property to map metadata to metadata_ for Pydantic
@@ -147,6 +148,14 @@ class MockAsyncSession:
             obj.active = stored.active
             obj.created_at = stored.created_at
             obj.updated_at = stored.updated_at
+
+    async def delete(self, obj):
+        """Mock delete that removes objects from test stores."""
+        pass
+
+    async def flush(self):
+        """Mock flush"""
+        pass
 
     async def rollback(self):
         """Mock rollback"""
@@ -406,3 +415,115 @@ async def test_attest_unavailable_stays_in_state(app_client_unavailable):
     # CRITICAL: workload must NOT transition to failed
     assert data["state"] != "failed"
     assert "message" in data
+
+
+@pytest.mark.asyncio
+async def test_delete_revoked_requires_admin(app_client):
+    """Deleting a revoked workload requires attestation-admin role."""
+    admin_headers = {
+        "X-Caller-Principal": "admin@IPA.TEST",
+        "X-Caller-Type": "admin",
+        "X-Caller-Roles": "attestation-admin",
+        "X-Caller-Scopes": "*",
+    }
+    create_resp = await app_client.post(
+        "/workloads",
+        headers=admin_headers,
+        json={
+            "ipa_principal": "revoke-del@EXAMPLE.COM",
+            "display_name": "Revoke Delete Test",
+            "workload_type": "service",
+            "backend_type": "keylime",
+        },
+    )
+    assert create_resp.status_code == 201
+    wid = create_resp.json()["id"]
+
+    # Set to REVOKED state
+    test_workloads["revoke-del@EXAMPLE.COM"].current_state = WorkloadState.REVOKED
+
+    # Operator should be denied — revoked workloads require admin to delete
+    operator_headers = {
+        "X-Caller-Principal": "operator@IPA.TEST",
+        "X-Caller-Type": "admin",
+        "X-Caller-Roles": "attestation-operator",
+        "X-Caller-Scopes": "*",
+    }
+    resp = await app_client.delete(f"/workloads/{wid}", headers=operator_headers)
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_ci_enroll_does_not_auto_delete_revoked(app_client):
+    """CI enrollment rejects re-enrollment of a revoked workload instead of auto-deleting."""
+    admin_headers = {
+        "X-Caller-Principal": "admin@IPA.TEST",
+        "X-Caller-Type": "admin",
+        "X-Caller-Roles": "attestation-admin",
+        "X-Caller-Scopes": "*",
+    }
+    create_resp = await app_client.post(
+        "/workloads",
+        headers=admin_headers,
+        json={
+            "ipa_principal": "ci-revoked@EXAMPLE.COM",
+            "display_name": "CI Revoked Test",
+            "workload_type": "agentic",
+            "backend_type": "keylime",
+        },
+    )
+    assert create_resp.status_code == 201
+
+    # Set to REVOKED state
+    test_workloads["ci-revoked@EXAMPLE.COM"].current_state = WorkloadState.REVOKED
+
+    # CI enroll with same principal should return 409, not re-create
+    pipeline_headers = {
+        "X-Caller-Principal": "pipeline@IPA.TEST",
+        "X-Caller-Type": "pipeline",
+        "X-Caller-Roles": "attestation-pipeline",
+        "X-Caller-Scopes": "*",
+    }
+    resp = await app_client.post(
+        "/ci/enroll",
+        headers=pipeline_headers,
+        json={
+            "ipa_principal": "ci-revoked@EXAMPLE.COM",
+            "display_name": "CI Revoked Re-enroll",
+            "workload_type": "agentic",
+            "backend_types": ["keylime"],
+        },
+    )
+    assert resp.status_code == 409
+    assert "revoked" in resp.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_delete_preserves_attestation_records(app_client):
+    """Deleting a workload soft-deletes it, preserving attestation and transition history."""
+    admin_headers = {
+        "X-Caller-Principal": "admin@IPA.TEST",
+        "X-Caller-Type": "admin",
+        "X-Caller-Roles": "attestation-admin",
+        "X-Caller-Scopes": "*",
+    }
+    create_resp = await app_client.post(
+        "/workloads",
+        headers=admin_headers,
+        json={
+            "ipa_principal": "del-preserve@EXAMPLE.COM",
+            "display_name": "Delete Preserve Test",
+            "workload_type": "service",
+            "backend_type": "keylime",
+        },
+    )
+    assert create_resp.status_code == 201
+    wid = create_resp.json()["id"]
+
+    # Delete the workload
+    resp = await app_client.delete(f"/workloads/{wid}", headers=admin_headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    # Soft delete: response must include deleted_at timestamp
+    assert "deleted_at" in data
+    assert data["status"] == "deleted"

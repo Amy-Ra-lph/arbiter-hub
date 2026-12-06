@@ -189,9 +189,11 @@ Each type follows a different enrollment path, but all end with the workload reg
 After enrollment, Hub tracks each workload through these states:
 
 ```
-REGISTERED → ATTESTING → ATTESTED → HEALTHY
-                                  ↕
-                              SUSPECT → QUARANTINED → REVOKED
+REGISTERED → ATTESTING → HEALTHY → STALE → FAILED
+                            │                  │
+                            ├─► ROTATING       ▼
+                            ▼         UNDER_REMEDIATION
+                         REVOKED
 ```
 
 ## Integration Patterns
@@ -205,7 +207,7 @@ Copy `integrations/github-actions-attest-deploy.yml` to `.github/workflows/` in 
 3. **Repository variables**: `IPA_HOST`, `HUB_HOST`, `REGISTRY`
 4. **Branch protection**: require the `verify-attestation` job to pass before merge
 
-The workflow: builds → signs (cosign via Hub) → registers (Hub API) → verifies attestation state → deploys only if ATTESTED or HEALTHY.
+The workflow: builds → signs (cosign via Hub) → registers (Hub API) → verifies attestation state → deploys only if HEALTHY.
 
 ### ServiceNow
 
@@ -218,7 +220,7 @@ export SNOW_PASSWORD=api_password
 python3 integrations/servicenow-webhook.py --port 8080
 ```
 
-Configure Hub EDA to send webhooks to `http://<receiver-host>:8080/webhook`. Events for SUSPECT, QUARANTINED, and REVOKED states automatically create ServiceNow incidents.
+Configure Hub EDA to send webhooks to `http://<receiver-host>:8080/webhook`. Events for FAILED, UNDER_REMEDIATION, and REVOKED states automatically create ServiceNow incidents.
 
 ## Known Gaps
 

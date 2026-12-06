@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     keylime_client_key: str = ""
 
     trustee_url: str = ""
+    trustee_ca_cert: str = ""
     cosign_binary: str = "cosign"
     cosign_public_key: str = ""
     cosign_insecure_ignore_tlog: bool = False
@@ -29,7 +30,7 @@ class Settings(BaseSettings):
     rhtas_fulcio_url: str = ""
     rhtas_tuf_root: str = ""
 
-    auth_mode: str = "dev"
+    auth_mode: str = ""
     local_admin_enabled: bool = False
     local_admin_password: SecretStr = SecretStr("")
     local_signing_key: str = ""
@@ -52,6 +53,7 @@ class Settings(BaseSettings):
     oidc_ui_scopes: str = ""
 
     kbs_encryption_key_file: str = "/etc/arbiter/kbs.key"
+    kbs_max_attestation_age: int = 3600
     policy_file: str = "/etc/arbiter/policies.yaml"
     webhook_config_file: str = "/etc/arbiter/webhooks.yaml"
 

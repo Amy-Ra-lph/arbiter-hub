@@ -188,3 +188,59 @@ def test_measured_boot_backend_type_exists():
     from server.models.db import BackendType
 
     assert BackendType.MEASURED_BOOT == "measured_boot"
+
+
+@pytest.mark.asyncio
+async def test_composefs_not_verified_without_actual_check(backend):
+    """composefs_verified must not be True without actual digest comparison."""
+    expected_hash = "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+    wl = _make_workload()
+
+    verifier_response = {
+        "results": {
+            "tpm_policy": json.dumps({"mask": "0x408", "11": expected_hash}),
+        }
+    }
+
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status = MagicMock()
+    mock_resp.json.return_value = verifier_response
+
+    with patch.object(backend, "_build_client") as mock_client:
+        ctx = AsyncMock()
+        ctx.get = AsyncMock(return_value=mock_resp)
+        ctx.__aenter__ = AsyncMock(return_value=ctx)
+        ctx.__aexit__ = AsyncMock(return_value=False)
+        mock_client.return_value = ctx
+
+        result = await backend.verify(wl)
+
+    assert result.detail.get("composefs_verified") is not True
+
+
+@pytest.mark.asyncio
+async def test_detail_discloses_policy_source(backend):
+    """Backend detail must note PCR values come from Keylime policy, not TPM quotes."""
+    expected_hash = "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
+    wl = _make_workload()
+
+    verifier_response = {
+        "results": {
+            "tpm_policy": json.dumps({"mask": "0x408", "11": expected_hash}),
+        }
+    }
+
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status = MagicMock()
+    mock_resp.json.return_value = verifier_response
+
+    with patch.object(backend, "_build_client") as mock_client:
+        ctx = AsyncMock()
+        ctx.get = AsyncMock(return_value=mock_resp)
+        ctx.__aenter__ = AsyncMock(return_value=ctx)
+        ctx.__aexit__ = AsyncMock(return_value=False)
+        mock_client.return_value = ctx
+
+        result = await backend.verify(wl)
+
+    assert "policy" in result.detail.get("source", "").lower()

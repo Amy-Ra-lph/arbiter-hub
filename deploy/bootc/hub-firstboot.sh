@@ -31,6 +31,9 @@ MCP_PORT="${MCP_PORT:-8401}"
 # (PublishPort=8080:8080); nginx proxies location / here.
 UI_PORT="${UI_PORT:-8080}"
 EDA_PORT="${EDA_PORT:-5001}"
+AGENT_HOST="${AGENT_HOSTNAME:-agent}"
+ENFORCEMENT_MCP_PORT="${ENFORCEMENT_MCP_PORT:-8900}"
+LINUX_MCP_PORT="${LINUX_MCP_PORT:-8000}"
 
 # Step 1: IPA client enrollment
 echo "Enrolling IPA client..."
@@ -85,6 +88,9 @@ if [ -f /etc/nginx/conf.d/arbiter-hub.conf.template ]; then
         -e "s|__MCP_PORT__|$MCP_PORT|g" \
         -e "s|__UI_PORT__|$UI_PORT|g" \
         -e "s|__EDA_PORT__|$EDA_PORT|g" \
+        -e "s|__AGENT_HOST__|$AGENT_HOST|g" \
+        -e "s|__ENFORCEMENT_MCP_PORT__|$ENFORCEMENT_MCP_PORT|g" \
+        -e "s|__LINUX_MCP_PORT__|$LINUX_MCP_PORT|g" \
         /etc/nginx/conf.d/arbiter-hub.conf.template \
         > /etc/nginx/conf.d/arbiter-hub.conf
 fi

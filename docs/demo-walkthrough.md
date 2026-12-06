@@ -53,7 +53,7 @@ ssh root@<AGENT>    # Agent runtime
 │  linux-mcp-server (19 RHEL tools)                  │
 │  Keylime Agent (swtpm TPM 2.0)                     │
 │  SPIRE Agent (JWT-SVID → ahdapa token exchange)    │
-│  Falco eBPF (→ Hub API /api/v1/falco/alerts)       │
+│  Falco eBPF (→ Hub API /falco/alerts)       │
 │  Trust tier profiles (sovereign/verified/untrusted)│
 │  Demo agents (governed + rogue)                    │
 │  Falco→SIEM bridge (OCSF)                         │
@@ -196,7 +196,7 @@ echo "OAuth2 token: ${TOKEN:0:20}..."
 ### 3d. Use OAuth2 token to call Hub API
 ```bash
 # On AGENT — authenticated API call, no password anywhere
-curl -s http://hub.arbiter.demo:8400/api/v1/workloads \
+curl -s http://hub.arbiter.demo:8400/workloads \
     -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
@@ -214,7 +214,7 @@ demo-spiffe-flow
 
 ### 3a. Register a workload with Keylime backend
 ```bash
-curl -s -X POST http://localhost:8400/api/v1/workloads \
+curl -s -X POST http://localhost:8400/workloads \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -230,7 +230,7 @@ curl -s -X POST http://localhost:8400/api/v1/workloads \
 
 ### 3b. Trigger attestation
 ```bash
-curl -s -X POST http://localhost:8400/api/v1/workloads/demo-tpm-workload/attest \
+curl -s -X POST http://localhost:8400/workloads/demo-tpm-workload/attest \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
@@ -240,7 +240,7 @@ Expected: `"verdict": "pass"`, `"backend": "keylime"`, `operational_state: 3`.
 
 ### 3c. Check workload state
 ```bash
-curl -s http://localhost:8400/api/v1/workloads/demo-tpm-workload \
+curl -s http://localhost:8400/workloads/demo-tpm-workload \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
@@ -250,7 +250,7 @@ curl -s http://localhost:8400/api/v1/workloads/demo-tpm-workload \
 
 ### 4a. Register workload with multiple backends
 ```bash
-curl -s -X POST http://localhost:8400/api/v1/workloads \
+curl -s -X POST http://localhost:8400/workloads \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -267,7 +267,7 @@ curl -s -X POST http://localhost:8400/api/v1/workloads \
 
 ### 4b. Attest — both backends run in parallel
 ```bash
-curl -s -X POST http://localhost:8400/api/v1/workloads/demo-multi-workload/attest \
+curl -s -X POST http://localhost:8400/workloads/demo-multi-workload/attest \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
@@ -306,7 +306,7 @@ podman logs arbiter-hub-api --tail 20 | grep -i falco
 ### 5e. Workload state should be FAILED
 ```bash
 # On HUB
-curl -s http://localhost:8400/api/v1/workloads/demo-good-workload \
+curl -s http://localhost:8400/workloads/demo-good-workload \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
@@ -318,7 +318,7 @@ State: `failed`. The Falco alert triggered a state transition.
 
 ### 6a. Check webhook registration
 ```bash
-curl -s http://localhost:8400/api/v1/webhooks \
+curl -s http://localhost:8400/webhooks \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
@@ -346,7 +346,7 @@ podman inspect demo-good-workload --format '{{.HostConfig.NetworkMode}}'
 ### 7a. Run governed agent (well-behaved)
 ```bash
 # On AGENT
-python3 /opt/demo/agents/governed_agent.py --profile verified
+python3 /var/lib/arbiter-hub/agents/governed_agent.py --profile verified
 ```
 
 Governed agent respects sandbox boundaries, uses OAuth2 tokens, no Falco alerts.
@@ -354,7 +354,7 @@ Governed agent respects sandbox boundaries, uses OAuth2 tokens, no Falco alerts.
 ### 7b. Run rogue agent (triggers everything)
 ```bash
 # On AGENT
-python3 /opt/demo/agents/rogue_agent.py
+python3 /var/lib/arbiter-hub/agents/rogue_agent.py
 ```
 
 Rogue agent attempts:
@@ -394,7 +394,7 @@ curl -s http://localhost:8400/kbs/v0/resource/default/demo/my-secret \
 ## Stage 10: Audit Trail
 
 ```bash
-curl -s "http://localhost:8400/api/v1/audit?limit=20" \
+curl -s "http://localhost:8400/audit?limit=20" \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
@@ -436,7 +436,7 @@ Login with IPA credentials. The UI shows:
 | **enforcement-mcp** | SELinux/fapolicyd policy enforcement via MCP |
 | **OpenShell** | Sandboxed agent runtime with GSSAPI auth |
 | **Trust Tiers** | Graduated sandbox policies (sovereign/verified/untrusted) |
-| **Mock KBS** | Trustee-compatible key broker for secret-gating |
+| **Mock KBS** | Demo stub key broker for secret-gating (not a real Trustee integration) |
 | **OCSF Bridge** | Security events normalized for SIEM consumption |
 | **Exfil Receiver** | Canary detection for data exfiltration attempts |
 

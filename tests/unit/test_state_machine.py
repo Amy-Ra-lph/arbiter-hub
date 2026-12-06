@@ -65,5 +65,9 @@ def test_healthy_cannot_go_to_registered():
         validate_transition(WorkloadState.HEALTHY, WorkloadState.REGISTERED)
 
 
+def test_attesting_can_go_to_stale():
+    validate_transition(WorkloadState.ATTESTING, WorkloadState.STALE)
+
+
 def test_all_eight_states_have_entries():
     assert len(VALID_TRANSITIONS) == 8

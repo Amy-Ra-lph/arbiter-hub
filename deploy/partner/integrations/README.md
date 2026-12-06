@@ -7,7 +7,7 @@ Adapt these to your environment.
 
 CI/CD workflow for self-hosted runners. Builds, signs (cosign via Hub),
 attests (registers workload, verifies state), and deploys only if the
-workload is in ATTESTED or HEALTHY state.
+workload is in HEALTHY state.
 
 **Setup:**
 1. Install a self-hosted runner in your network with access to Hub + IPA
@@ -20,7 +20,7 @@ workload is in ATTESTED or HEALTHY state.
 ## ServiceNow Webhook (`servicenow-webhook.py`)
 
 Receives OCSF v1.3 events from Hub EDA and creates ServiceNow incidents
-for SUSPECT, QUARANTINED, and REVOKED state transitions.
+for FAILED, UNDER_REMEDIATION, and REVOKED state transitions.
 
 **Setup:**
 ```bash
@@ -42,7 +42,7 @@ python3 servicenow-webhook.py --test
 # Send test event
 curl -X POST http://localhost:8080/webhook \
   -H "Content-Type: application/json" \
-  -d '{"message":"Workload state transition: ATTESTED → SUSPECT","finding":{"title":"TPM failure","desc":"Quote mismatch"},"resources":[{"name":"test-app"}]}'
+  -d '{"message":"Workload state transition: healthy → failed","finding":{"title":"TPM failure","desc":"Quote mismatch"},"resources":[{"name":"test-app"}]}'
 ```
 
 No pip dependencies — stdlib only (`http.server`, `urllib`).

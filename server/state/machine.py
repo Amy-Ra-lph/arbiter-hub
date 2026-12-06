@@ -17,7 +17,7 @@ class InvalidTransitionError(Exception):
 
 VALID_TRANSITIONS: dict[WorkloadState, set[WorkloadState]] = {
     WorkloadState.REGISTERED: {WorkloadState.ATTESTING},
-    WorkloadState.ATTESTING: {WorkloadState.HEALTHY, WorkloadState.FAILED},
+    WorkloadState.ATTESTING: {WorkloadState.HEALTHY, WorkloadState.FAILED, WorkloadState.STALE},
     WorkloadState.HEALTHY: {
         WorkloadState.ATTESTING,
         WorkloadState.STALE,
@@ -82,7 +82,7 @@ async def transition(
 async def check_stale_workloads(session: AsyncSession) -> list[uuid.UUID]:
     now = datetime.now(UTC)
     stmt = select(Workload).where(
-        Workload.current_state == WorkloadState.HEALTHY,
+        Workload.current_state.in_([WorkloadState.HEALTHY, WorkloadState.ATTESTING]),
         Workload.last_attested_at.isnot(None),
     )
     result = await session.execute(stmt)
@@ -90,12 +90,16 @@ async def check_stale_workloads(session: AsyncSession) -> list[uuid.UUID]:
     for workload in result.scalars():
         elapsed = (now - workload.last_attested_at).total_seconds()
         if elapsed >= workload.stale_ttl_seconds:
+            target = WorkloadState.STALE
+            justification = f"TTL expired ({elapsed:.0f}s > {workload.stale_ttl_seconds}s)"
+            if workload.current_state == WorkloadState.ATTESTING:
+                justification = f"stuck in ATTESTING, {justification}"
             await transition(
                 session,
                 workload,
-                WorkloadState.STALE,
+                target,
                 "staleness_scheduler",
-                justification=f"TTL expired ({elapsed:.0f}s > {workload.stale_ttl_seconds}s)",
+                justification=justification,
             )
             stale_ids.append(workload.id)
     await session.commit()

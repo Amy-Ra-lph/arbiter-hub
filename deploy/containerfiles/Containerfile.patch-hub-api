@@ -1,0 +1,24 @@
+# Patch layer for arbiter-hub API container
+# Layers assessment-response fixes on top of existing API image
+#
+# Build from repo root (fix/assessment-response branch):
+#   podman build -t quay.io/rhel-security/arbiter-hub-api:patched \
+#     -f deploy/containerfiles/Containerfile.patch-hub-api .
+#
+# Then on hub node, update the quadlet:
+#   podman pull quay.io/rhel-security/arbiter-hub-api:patched
+#   sed -i 's|:latest|:patched|' /etc/containers/systemd/arbiter-hub-api.container
+#   systemctl daemon-reload && systemctl restart arbiter-hub-api
+ARG BASE_IMAGE=quay.io/rhel-security/arbiter-hub-api:latest
+FROM ${BASE_IMAGE}
+
+USER 0
+WORKDIR /opt/app-root/src
+
+# Replace server package with fixed version
+COPY server/ server/
+COPY alembic/ alembic/
+RUN pip install --no-cache-dir ".[spnego]"
+
+USER 1001
+CMD ["python3.12", "-m", "uvicorn", "server.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8400"]
