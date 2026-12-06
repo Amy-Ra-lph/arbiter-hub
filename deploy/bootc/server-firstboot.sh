@@ -262,6 +262,9 @@ SPNEGO_VOLUME="Volume=${SPNEGO_KEYTAB}:/etc/arbiter/http.keytab:ro,Z"
 cat > /etc/containers/systemd/arbiter-hub-api.container.d/config.conf <<DROPIN
 [Container]
 Environment=ARBITER_AUTH_MODE=oidc
+# Falco alert ingestion requires this header; agent nodes must carry the
+# same WEBHOOK_SECRET in their config.env.
+Environment=ARBITER_WEBHOOK_SECRET=${WEBHOOK_SECRET}
 Environment=ARBITER_OIDC_ISSUER=https://${IPA_SERVER}/idp
 Environment=ARBITER_OIDC_CLIENT_ID=${OIDC_CLIENT_ID}
 Environment=ARBITER_LOCAL_ADMIN_ENABLED=${LOCAL_ADMIN_ENABLED}

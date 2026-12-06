@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     kbs_max_attestation_age: int = 3600
     policy_file: str = "/etc/arbiter/policies.yaml"
     webhook_config_file: str = "/etc/arbiter/webhooks.yaml"
+    # Shared secret for signed webhook traffic (EDA delivery and Falco alert
+    # ingestion). Empty disables header enforcement for that route.
+    webhook_secret: SecretStr = SecretStr("")
 
     stale_check_interval_seconds: int = 60
     default_stale_ttl_seconds: int = 3600

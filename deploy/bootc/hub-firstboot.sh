@@ -23,7 +23,12 @@ source "$CONFIG"
 : "${DB_PASSWORD:?Set DB_PASSWORD in config.env}"
 HOSTNAME="${HUB_HOSTNAME:-$(hostname -f)}"
 IDM_HOST="${IDM_HOSTNAME:?Set IDM_HOSTNAME in config.env}"
-WEBHOOK_SECRET="${WEBHOOK_SECRET:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
+if [ -z "${WEBHOOK_SECRET:-}" ]; then
+    WEBHOOK_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+    # Generated locally: agent nodes cannot know this value unless the shared
+    # config.env pins WEBHOOK_SECRET, which makes their Falco alerts fail auth.
+    echo "WARNING: WEBHOOK_SECRET was auto-generated; set the same value in every node's config.env or Falco alerts will be rejected"
+fi
 ARBITER_SERVICE_PASSWORD="${ARBITER_SERVICE_PASSWORD:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
 API_PORT="${API_PORT:-8400}"
 MCP_PORT="${MCP_PORT:-8401}"
@@ -173,6 +178,9 @@ Environment=ARBITER_OIDC_UI_SCOPES="openid profile attestation-admin"
 # Browser tokens and the local nginx/podman gateways hit the Falco alert route
 # without a bearer token; trust them explicitly (upstream default list may differ).
 Environment=ARBITER_ALERT_TRUSTED_IPS=10.89.0.1,127.0.0.1,::1,${AGENT_IP:-10.0.0.1}
+# Falco alert ingestion requires this header; the agent's Falco http_output
+# sends the same value (WEBHOOK_SECRET in the shared config.env).
+Environment=ARBITER_WEBHOOK_SECRET=${WEBHOOK_SECRET}
 Environment=ARBITER_OIDC_ROLE_CLAIM=
 Environment=ARBITER_OIDC_AUDIENCE=
 Environment=SSL_CERT_FILE=/etc/arbiter/certs/combined-ca-bundle.pem

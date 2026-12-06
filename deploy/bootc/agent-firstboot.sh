@@ -150,6 +150,10 @@ systemctl enable --now keylime_agent
 
 # Step 3: Falco configuration
 echo "Configuring Falco..."
+# The Hub rejects unsigned Falco alerts when its ARBITER_WEBHOOK_SECRET is set.
+# Both nodes read WEBHOOK_SECRET from the shared config.env; fail early here so
+# a missing value cannot silently produce 401s at alert-ingest time.
+: "${WEBHOOK_SECRET:?Set WEBHOOK_SECRET in config.env (must match ARBITER_WEBHOOK_SECRET on the Hub)}"
 if [ -f /etc/falco/falco.yaml ]; then
     sed -i 's|^json_output:.*|json_output: true|' /etc/falco/falco.yaml
     sed -i 's|^json_include_output_property:.*|json_include_output_property: true|' /etc/falco/falco.yaml
@@ -157,12 +161,14 @@ if [ -f /etc/falco/falco.yaml ]; then
     # Ship alerts to the Hub. nginx fronts the API; the alert route keeps its
     # /api prefix (see nginx-arbiter-hub.conf.template).
     mkdir -p /etc/falco/config.d
-    cat > /etc/falco/config.d/http-output.yaml <<'FALCOHTTP'
+    cat > /etc/falco/config.d/http-output.yaml <<FALCOHTTP
 http_output:
   enabled: true
   url: "https://hub.arbiter.demo/api/alerts/falco"
   user_agent: "falco/arbiter-agent"
   insecure: true
+  headers:
+    X-Arbiter-Webhook-Secret: "${WEBHOOK_SECRET}"
 json_output: true
 json_include_output_property: true
 FALCOHTTP
