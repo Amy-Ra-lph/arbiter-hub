@@ -8,7 +8,7 @@ After=arbiter-hub-api.container
 Image=quay.io/rhel-security/arbiter-hub-ui:latest
 ContainerName=arbiter-hub-ui
 Network=arbiter-hub.network
-PublishPort=8080:8080
+PublishPort=127.0.0.1:8080:8080
 # No host bind mount: /opt/arbiter-hub/ui does not exist on bootc and the UI is
 # baked into the image. Keep nginx's UI_PORT (default 8080) in sync with this.
 SecurityLabelDisable=true

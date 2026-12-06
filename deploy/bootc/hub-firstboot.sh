@@ -33,7 +33,7 @@ ARBITER_SERVICE_PASSWORD="${ARBITER_SERVICE_PASSWORD:-$(python3 -c 'import secre
 API_PORT="${API_PORT:-8400}"
 MCP_PORT="${MCP_PORT:-8401}"
 # Must match the port published by deploy/quadlet/arbiter-hub-ui.container
-# (PublishPort=8080:8080); nginx proxies location / here.
+# (PublishPort=127.0.0.1:8080:8080); nginx proxies location / here.
 UI_PORT="${UI_PORT:-8080}"
 EDA_PORT="${EDA_PORT:-5001}"
 AGENT_HOST="${AGENT_HOSTNAME:-agent}"
