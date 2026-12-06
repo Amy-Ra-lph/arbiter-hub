@@ -1,0 +1,61 @@
+---
+- name: Require the shared webhook secret for Falco alert auth
+  ansible.builtin.assert:
+    that:
+      - arbiter_webhook_secret | default('') | length > 0
+    fail_msg: >-
+      WEBHOOK_SECRET is required in config.env and must match
+      ARBITER_WEBHOOK_SECRET on the Hub, otherwise every Falco alert is
+      rejected with 401.
+    quiet: true
+
+- name: Check for the Falco configuration
+  ansible.builtin.stat:
+    path: /etc/falco/falco.yaml
+  register: _arbiter_falco_conf
+
+- name: Configure Falco
+  when: _arbiter_falco_conf.stat.exists
+  block:
+    - name: Enable JSON output
+      ansible.builtin.lineinfile:
+        path: /etc/falco/falco.yaml
+        regexp: '^json_output:'
+        line: 'json_output: true'
+      notify: restart falco
+
+    - name: Include the output property in JSON
+      ansible.builtin.lineinfile:
+        path: /etc/falco/falco.yaml
+        regexp: '^json_include_output_property:'
+        line: 'json_include_output_property: true'
+      notify: restart falco
+
+    - name: Create the Falco config.d directory
+      ansible.builtin.file:
+        path: /etc/falco/config.d
+        state: directory
+        mode: '0755'
+
+    - name: Render the HTTP output with the webhook secret header
+      ansible.builtin.copy:
+        dest: /etc/falco/config.d/http-output.yaml
+        mode: '0640'
+        content: |
+          http_output:
+            enabled: true
+            url: "https://{{ arbiter_hub_hostname }}/api/alerts/falco"
+            user_agent: "falco/arbiter-agent"
+            insecure: true
+            headers:
+              X-Arbiter-Webhook-Secret: "{{ arbiter_webhook_secret }}"
+          json_output: true
+          json_include_output_property: true
+      no_log: true
+      notify: restart falco
+
+- name: Enable and start Falco
+  ansible.builtin.systemd:
+    name: falco-modern-bpf
+    state: started
+    enabled: true

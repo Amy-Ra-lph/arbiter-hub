@@ -1,0 +1,22 @@
+---
+arbiter_agent_hostname: "{{ ansible_fqdn }}"
+arbiter_idm_hostname: ""
+arbiter_hub_hostname: ""
+arbiter_hub_api_url: "https://{{ arbiter_hub_hostname }}/api"
+arbiter_webhook_secret: ""
+arbiter_agent_ip: ""
+arbiter_spire_join_token: ""
+arbiter_spire_trust_domain: arbiter.demo
+arbiter_agent_principal: "host/{{ arbiter_agent_hostname }}@{{ arbiter_ipa_realm }}"
+arbiter_governed_principal: "agent/governed-agent@{{ arbiter_ipa_realm | default('ARBITER.DEMO') }}"
+arbiter_demo_dir: /var/opt/demo/agents
+arbiter_keylime_cv_ca: /var/lib/keylime/cv_ca/cacert.crt
+arbiter_swtpm_state: /var/lib/swtpm-agent
+arbiter_swtpm_bin: /usr/bin/swtpm
+arbiter_spire_socket_dir: /tmp/spire-agent
+arbiter_mcp_images:
+  enforcement: quay.io/rhel-security/enforcement-mcp:main
+  linux: quay.io/rhel-security/sandbox-linux-mcp:latest
+arbiter_enforcement_mcp_port: 8900
+arbiter_linux_mcp_port: 8000
+arbiter_skip_ipa_client: false

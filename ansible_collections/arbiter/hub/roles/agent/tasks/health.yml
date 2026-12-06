@@ -1,0 +1,32 @@
+---
+- name: Check the Keylime agent
+  ansible.builtin.command: systemctl is-active keylime_agent
+  register: _arbiter_agent_keylime
+  changed_when: false
+  failed_when: _arbiter_agent_keylime.stdout != 'active'
+
+- name: Check Falco
+  ansible.builtin.command: systemctl is-active falco-modern-bpf
+  register: _arbiter_agent_falco
+  changed_when: false
+  failed_when: _arbiter_agent_falco.stdout != 'active'
+
+- name: Check the SPIRE agent when a join token is configured
+  ansible.builtin.command: spire-agent healthcheck -socketPath {{ arbiter_spire_socket_dir }}/public/api.sock
+  register: _arbiter_agent_spire
+  changed_when: false
+  failed_when: _arbiter_agent_spire.rc != 0
+  when: arbiter_spire_join_token | length > 0
+
+- name: Check the MCP sidecars
+  ansible.builtin.command: podman ps --format {% raw %}{{ .Names }}{% endraw %}
+  register: _arbiter_agent_containers
+  changed_when: false
+
+- name: Assert the MCP sidecars are running
+  ansible.builtin.assert:
+    that:
+      - "'enforcement-mcp' in _arbiter_agent_containers.stdout"
+      - "'linux-mcp-server' in _arbiter_agent_containers.stdout"
+    fail_msg: "MCP sidecars not running: {{ _arbiter_agent_containers.stdout }}"
+    quiet: true

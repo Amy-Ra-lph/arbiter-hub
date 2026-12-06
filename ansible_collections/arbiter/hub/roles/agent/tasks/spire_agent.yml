@@ -1,0 +1,95 @@
+---
+- name: Check for the SPIRE agent config
+  ansible.builtin.stat:
+    path: /etc/spire/agent/agent.conf
+  register: _arbiter_spire_conf
+
+- name: Point the SPIRE agent at the Hub
+  ansible.builtin.lineinfile:
+    path: /etc/spire/agent/agent.conf
+    regexp: '__SPIRE_SERVER__'
+    line: '{{ arbiter_hub_hostname }}'
+  when: _arbiter_spire_conf.stat.exists
+  notify: restart spire agent
+
+- name: Fetch the SPIRE trust bundle and start the agent
+  when:
+    - _arbiter_spire_conf.stat.exists
+    - arbiter_spire_join_token | length > 0
+  block:
+    - name: Fetch the SPIRE trust bundle over HTTPS
+      ansible.builtin.command: >-
+        curl -sf --cacert /etc/ipa/ca.crt
+        https://{{ arbiter_hub_hostname }}/spire-bundle.crt
+        -o /var/lib/spire/agent/bootstrap.crt
+      register: _arbiter_spire_bundle
+      until: _arbiter_spire_bundle.rc == 0
+      retries: 10
+      delay: 5
+      changed_when: _arbiter_spire_bundle.rc == 0
+      failed_when: false
+
+    - name: Fail when the SPIRE bundle could not be fetched
+      ansible.builtin.assert:
+        that:
+          - _arbiter_spire_bundle.rc == 0
+        fail_msg: >-
+          Could not fetch https://{{ arbiter_hub_hostname }}/spire-bundle.crt.
+          Refusing to fall back to the IPA CA — it cannot sign SPIRE SVIDs.
+        quiet: true
+
+    - name: Set bootstrap bundle ownership
+      ansible.builtin.file:
+        path: /var/lib/spire/agent/bootstrap.crt
+        owner: spire
+        group: spire
+        mode: '0644'
+
+    - name: Create the spire-agent drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/spire-agent.service.d
+        state: directory
+        mode: '0755'
+
+    - name: Render the join-token drop-in
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/spire-agent.service.d/join-token.conf
+        mode: '0644'
+        content: |
+          [Service]
+          ExecStart=
+          ExecStart=/usr/local/bin/spire-agent run -config /etc/spire/agent/agent.conf -joinToken {{ arbiter_spire_join_token }}
+          # The unix workload attestor must read /proc/<pid>/exe of root-owned
+          # workloads; without cap_sys_ptrace every fetch fails with
+          # "No identity issued".
+          AmbientCapabilities=cap_sys_ptrace
+      no_log: true
+      notify: restart spire agent
+
+    - name: Restrict the workload API socket directory
+      ansible.builtin.file:
+        path: "{{ arbiter_spire_socket_dir }}/public"
+        state: directory
+        owner: spire
+        group: spire
+        mode: '0750'
+
+    - name: Install the tmpfiles.d entry for the socket directory
+      ansible.builtin.copy:
+        dest: /etc/tmpfiles.d/spire-agent.conf
+        mode: '0644'
+        content: |
+          d /tmp/spire-agent 0750 spire spire -
+          d /tmp/spire-agent/public 0750 spire spire -
+
+    - name: Enable and start the SPIRE agent
+      ansible.builtin.systemd:
+        name: spire-agent
+        state: started
+        enabled: true
+        daemon_reload: true
+
+- name: Note when the SPIRE agent start is deferred
+  ansible.builtin.debug:
+    msg: "arbiter_spire_join_token is empty — SPIRE agent left stopped"
+  when: arbiter_spire_join_token | length == 0

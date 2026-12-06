@@ -1,0 +1,12 @@
+[Unit]
+Description=Software TPM for Keylime agent
+Before=keylime_agent.service
+
+[Service]
+Type=simple
+ExecStart={{ arbiter_swtpm_bin }} socket --tpmstate dir={{ arbiter_swtpm_state }} --tpm2 --ctrl type=tcp,port=2322 --server type=tcp,port=2321 --flags startup-clear,not-need-init
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

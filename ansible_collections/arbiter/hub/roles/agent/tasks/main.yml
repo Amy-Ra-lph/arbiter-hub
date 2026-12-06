@@ -1,0 +1,22 @@
+---
+- name: Include the common role
+  ansible.builtin.include_role:
+    name: arbiter.hub.common
+
+- name: Configure the Keylime agent and swtpm
+  ansible.builtin.include_tasks: keylime_agent.yml
+
+- name: Configure Falco
+  ansible.builtin.include_tasks: falco.yml
+
+- name: Configure the SPIRE agent
+  ansible.builtin.include_tasks: spire_agent.yml
+
+- name: Deploy the demo workloads and MCP sidecars
+  ansible.builtin.include_tasks: workloads.yml
+
+- name: Register this node with the Hub API
+  ansible.builtin.include_tasks: hub_register.yml
+
+- name: Verify agent health
+  ansible.builtin.include_tasks: health.yml
