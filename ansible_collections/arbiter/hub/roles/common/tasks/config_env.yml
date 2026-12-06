@@ -1,0 +1,31 @@
+---
+- name: Check for config.env
+  ansible.builtin.stat:
+    path: "{{ arbiter_config_env_path }}"
+  register: _arbiter_config_env_stat
+
+- name: Fail when config.env is required but missing
+  ansible.builtin.assert:
+    that:
+      - _arbiter_config_env_stat.stat.exists
+    fail_msg: >-
+      {{ arbiter_config_env_path }} not found. Inject it via cloud-init
+      write_files or set arbiter_config_env_required=false and pass vars
+      through inventory/extra-vars.
+
+- name: Read config.env
+  ansible.builtin.slurp:
+    src: "{{ arbiter_config_env_path }}"
+  register: _arbiter_config_env_raw
+  when: _arbiter_config_env_stat.stat.exists
+
+- name: Parse config.env into arbiter_* vars
+  ansible.builtin.set_fact:
+    "arbiter_{{ item.split('=', 1)[0] | trim | lower }}": "{{ item.split('=', 1)[1] | trim }}"
+  loop: >-
+    {{ (_arbiter_config_env_raw.content | default('') | b64decode).splitlines()
+       | reject('match', '^\s*#')
+       | reject('match', '^\s*$')
+       | select('search', '=')
+       | list }}
+  when: _arbiter_config_env_stat.stat.exists

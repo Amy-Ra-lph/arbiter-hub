@@ -1,0 +1,16 @@
+---
+# Shared defaults for all Arbiter Hub node roles.
+# Values are normally supplied by config.env (parsed in tasks/config_env.yml)
+# or by inventory group_vars / extra-vars. Precedence: extra-vars > config.env
+# (when arbiter_config_env_overrides is true) > defaults.
+arbiter_ipa_domain: ""
+arbiter_ipa_realm: ""
+arbiter_ipa_admin_password: ""
+arbiter_ipa_ds_password: ""          # noqa: var-naming - matches firstboot IPA_DS_PASSWORD
+arbiter_config_env_path: /etc/arbiter-hub/config.env
+arbiter_config_env_required: true
+arbiter_deployment_mode: production  # production | demo
+arbiter_skip_ipa_client: false
+arbiter_idm_hostname: ""
+arbiter_node_hostname: "{{ ansible_fqdn }}"
+arbiter_config_env_overrides: false   # true: config.env values replace inventory vars

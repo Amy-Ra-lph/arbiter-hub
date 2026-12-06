@@ -1,0 +1,10 @@
+---
+- name: Load config.env
+  ansible.builtin.include_tasks: config_env.yml
+
+- name: Validate configuration
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Enroll IPA client
+  ansible.builtin.include_tasks: ipa_client.yml
+  when: not (arbiter_skip_ipa_client | bool)
