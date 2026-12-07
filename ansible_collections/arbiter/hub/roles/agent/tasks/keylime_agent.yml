@@ -156,3 +156,51 @@
     state: started
     enabled: true
     daemon_reload: true
+
+- name: Discover the Keylime agent UUID from the registrar
+  block:
+    - name: Resolve the registrar hostname
+      ansible.builtin.set_fact:
+        _arbiter_registrar_host: >-
+          {{ (arbiter_idp_type == 'local') | ternary(arbiter_hub_hostname, arbiter_idm_hostname) }}
+
+    - name: Query the registrar for registered agents
+      ansible.builtin.uri:
+        url: "https://{{ _arbiter_registrar_host }}:8891/v2.1/agents/"
+        validate_certs: false
+        client_cert: "{{ arbiter_keylime_cv_ca | dirname }}/client-cert.crt"
+        client_key: "{{ arbiter_keylime_cv_ca | dirname }}/client-private.pem"
+        ca_path: "{{ arbiter_keylime_cv_ca }}"
+        status_code: [200]
+      register: _arbiter_keylime_agents
+      failed_when: false
+      retries: 5
+      delay: 3
+      until: _arbiter_keylime_agents.status | default(0) == 200
+
+    - name: Resolve agent UUID by contact IP
+      ansible.builtin.set_fact:
+        _arbiter_keylime_agent_uuid: "{{ _arbiter_keylime_agents.json.results.uuids | flatten | first | default('') }}"
+      when:
+        - _arbiter_keylime_agents.status | default(0) == 200
+        - (_arbiter_keylime_agents.json.results.uuids | default([])) | length > 0
+
+    - name: Fall back to reading UUID from agent config
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -E '^uuid\s*=' /etc/keylime/agent.conf | sed 's/.*=\s*"\?\([^"]*\)"\?/\1/'
+      register: _arbiter_keylime_uuid_conf
+      changed_when: false
+      failed_when: false
+      when: _arbiter_keylime_agent_uuid | default('') | length == 0
+
+    - name: Set agent UUID from config fallback
+      ansible.builtin.set_fact:
+        _arbiter_keylime_agent_uuid: "{{ _arbiter_keylime_uuid_conf.stdout | trim }}"
+      when:
+        - _arbiter_keylime_agent_uuid | default('') | length == 0
+        - _arbiter_keylime_uuid_conf.stdout | default('') | trim | length > 0
+
+    - name: Record the discovered Keylime agent UUID
+      ansible.builtin.debug:
+        msg: "Keylime agent UUID: {{ _arbiter_keylime_agent_uuid | default('not found') }}"

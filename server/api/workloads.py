@@ -32,6 +32,7 @@ from server.models.schemas import (
     WorkloadCreate,
     WorkloadList,
     WorkloadRead,
+    WorkloadUpdate,
 )
 from server.ratelimit import limiter
 from server.state.machine import InvalidTransitionError, transition
@@ -342,6 +343,49 @@ async def register_workload(
         target_type="workload",
         target_id=workload.id,
         detail={"principal": body.ipa_principal},
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(workload)
+    return WorkloadRead.model_validate(workload)
+
+
+@router.patch("/workloads/{workload_id}", response_model=WorkloadRead)
+async def update_workload(
+    workload_id: UUID,
+    body: WorkloadUpdate,
+    session: AsyncSession = Depends(get_session),
+    caller: CallerIdentity = require_permission("register_workload"),
+):
+    stmt = select(Workload).where(Workload.id == workload_id)
+    result = await session.execute(stmt)
+    workload = result.scalar_one_or_none()
+    if not workload:
+        raise HTTPException(status_code=404, detail="workload not found")
+
+    scope_key = (
+        workload.ipa_principal.split("@")[0]
+        if "@" in workload.ipa_principal
+        else workload.ipa_principal
+    )
+    if not check_scope(caller, scope_key):
+        raise HTTPException(status_code=404, detail="workload not found")
+
+    if body.display_name is not None:
+        workload.display_name = body.display_name
+    if body.stale_ttl_seconds is not None:
+        workload.stale_ttl_seconds = body.stale_ttl_seconds
+    if body.metadata is not None:
+        merged = {**workload.metadata_, **body.metadata}
+        workload.metadata_ = merged
+
+    audit = AuditLog(
+        actor=caller.principal,
+        actor_type=caller.actor_type,
+        action="update_workload",
+        target_type="workload",
+        target_id=workload.id,
+        detail={"fields": sorted(body.model_fields_set)},
     )
     session.add(audit)
     await session.commit()
