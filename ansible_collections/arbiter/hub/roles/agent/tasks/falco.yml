@@ -1,4 +1,20 @@
 ---
+- name: Fetch the webhook secret from the Hub node
+  ansible.builtin.slurp:
+    src: /etc/arbiter/webhook-secret
+  register: _arbiter_hub_webhook_secret
+  delegate_to: "{{ groups['hub'][0] }}"
+  no_log: true
+  when: arbiter_webhook_secret | default('') | length == 0
+
+- name: Set the webhook secret from the Hub value
+  ansible.builtin.set_fact:
+    arbiter_webhook_secret: "{{ _arbiter_hub_webhook_secret.content | b64decode | trim }}"
+  no_log: true
+  when:
+    - arbiter_webhook_secret | default('') | length == 0
+    - _arbiter_hub_webhook_secret.content is defined
+
 - name: Require the shared webhook secret for Falco alert auth
   ansible.builtin.assert:
     that:
