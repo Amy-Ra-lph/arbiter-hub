@@ -28,6 +28,7 @@
       ipa-getkeytab -s {{ arbiter_idm_hostname }}
       -p HTTP/{{ arbiter_hub_hostname }}
       -k {{ arbiter_spnego_keytab }}
+    creates: "{{ arbiter_spnego_keytab }}"
   register: _arbiter_getkeytab
   changed_when: _arbiter_getkeytab.rc == 0
   failed_when: false

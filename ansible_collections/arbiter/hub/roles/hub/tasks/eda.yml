@@ -42,6 +42,24 @@
     enabled: true
     daemon_reload: true
 
+- name: Obtain a Hub API token for webhook registration
+  ansible.builtin.uri:
+    url: "http://localhost:{{ arbiter_api_port }}/auth/local"
+    method: POST
+    body_format: json
+    body:
+      username: "{{ (arbiter_idp_type == 'local') | ternary(arbiter_local_admin_user, 'admin') }}"
+      password: >-
+        {{ (arbiter_idp_type == 'local')
+           | ternary(arbiter_local_admin_password | default(''),
+                     arbiter_service_password | default('')) }}
+    status_code: [200, 201]
+  register: _arbiter_eda_token
+  until: _arbiter_eda_token.status | default(0) in [200, 201]
+  retries: 5
+  delay: 3
+  no_log: true
+
 - name: Register the EDA webhook with the Hub API
   ansible.builtin.uri:
     url: "http://localhost:{{ arbiter_api_port }}/api/webhooks"
@@ -49,6 +67,7 @@
     body_format: json
     headers:
       Origin: "http://localhost:{{ arbiter_api_port }}"
+      Authorization: "Bearer {{ _arbiter_eda_token.json.access_token }}"
     body:
       url: "http://{{ arbiter_hub_hostname }}:{{ arbiter_eda_port }}/"
       events: ["state_transition"]

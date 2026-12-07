@@ -45,6 +45,26 @@
     (arbiter_service_password | default('', true) | length == 0)
     and _arbiter_svc_secret_exists.rc != 0
 
+- name: Read existing webhook secret from firstboot file
+  ansible.builtin.slurp:
+    src: /etc/arbiter/webhook-secret
+  register: _arbiter_webhook_file
+  failed_when: false
+  no_log: true
+  when: >-
+    (arbiter_webhook_secret | default('', true) | length == 0)
+    and _arbiter_webhook_secret_exists.rc != 0
+
+- name: Use firstboot webhook secret when available
+  ansible.builtin.set_fact:
+    arbiter_webhook_secret: "{{ _arbiter_webhook_file.content | b64decode | trim }}"
+  no_log: true
+  when: >-
+    (arbiter_webhook_secret | default('', true) | length == 0)
+    and _arbiter_webhook_secret_exists.rc != 0
+    and _arbiter_webhook_file is defined
+    and _arbiter_webhook_file.content is defined
+
 - name: Generate the webhook secret when not set and no existing secret
   ansible.builtin.set_fact:
     arbiter_webhook_secret: >-
@@ -79,6 +99,14 @@
     state: present
   no_log: true
   when: _arbiter_svc_secret_exists.rc != 0
+
+- name: Create the webhook secret podman secret
+  containers.podman.podman_secret:
+    name: arbiter-hub-webhook-secret
+    data: "{{ arbiter_webhook_secret }}"
+    state: present
+  no_log: true
+  when: _arbiter_webhook_secret_exists.rc != 0
 
 - name: Start the hub quadlet containers
   ansible.builtin.systemd:
