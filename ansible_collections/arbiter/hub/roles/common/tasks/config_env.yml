@@ -22,7 +22,7 @@
 
 - name: Parse config.env into arbiter_* vars
   ansible.builtin.set_fact:
-    "arbiter_{{ item.split('=', 1)[0] | trim | lower }}": "{{ item.split('=', 1)[1] | trim }}"
+    "arbiter_{{ item.split('=', 1)[0] | trim | lower | regex_replace('^arbiter_', '') }}": "{{ item.split('=', 1)[1] | trim }}"
   loop: >-
     {{ (_arbiter_config_env_raw.content | default('') | b64decode).splitlines()
        | reject('match', '^\s*#')
