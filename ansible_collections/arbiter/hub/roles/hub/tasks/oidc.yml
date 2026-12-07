@@ -67,6 +67,23 @@
   no_log: true
   notify: daemon reload
 
+- name: Read existing webhook secret from firstboot file
+  ansible.builtin.slurp:
+    src: /etc/arbiter/webhook-secret
+  register: _arbiter_webhook_file_early
+  failed_when: false
+  no_log: true
+  when: arbiter_webhook_secret | default('', true) | length == 0
+
+- name: Settle the webhook secret value
+  ansible.builtin.set_fact:
+    arbiter_webhook_secret: >-
+      {{ arbiter_webhook_secret | default('', true)
+         or (_arbiter_webhook_file_early.content | default('') | b64decode | trim)
+         or lookup('ansible.builtin.password', '/dev/null', length=32) }}
+  no_log: true
+  when: arbiter_webhook_secret | default('', true) | length == 0
+
 - name: Render the auth-mode drop-in (CA trust, UI scopes, alert trust)
   ansible.builtin.template:
     src: auth-mode.conf.j2
