@@ -18,7 +18,12 @@
   when: arbiter_spire_join_token | length > 0
 
 - name: Check the MCP sidecars
-  ansible.builtin.command: podman ps --format {% raw %}{{ .Names }}{% endraw %}
+  ansible.builtin.command:
+    argv:
+      - podman
+      - ps
+      - --format
+      - "{{ '{{ .Names }}' }}"
   register: _arbiter_agent_containers
   changed_when: false
 

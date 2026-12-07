@@ -93,6 +93,23 @@
                    _arbiter_eda_local_token.json.access_token | default('')) }}
   no_log: true
 
+- name: Check for existing EDA webhook registration
+  ansible.builtin.uri:
+    url: "http://localhost:{{ arbiter_api_port }}/api/webhooks"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ _arbiter_eda_token }}"
+    status_code: [200]
+  register: _arbiter_existing_webhooks
+  failed_when: false
+
+- name: Determine if the EDA webhook already exists
+  ansible.builtin.set_fact:
+    _arbiter_webhook_exists: >-
+      {{ _arbiter_existing_webhooks.json | default([])
+         | selectattr('url', 'equalto', 'http://' ~ arbiter_hub_hostname ~ ':' ~ arbiter_eda_port ~ '/')
+         | list | length > 0 }}
+
 - name: Register the EDA webhook with the Hub API
   ansible.builtin.uri:
     url: "http://localhost:{{ arbiter_api_port }}/api/webhooks"
@@ -106,10 +123,10 @@
       events: ["state_transition"]
       secret: "{{ arbiter_webhook_secret }}"
       active: true
-    status_code: [200, 201, 409]
+    status_code: [200, 201]
   register: _arbiter_webhook
-  until: _arbiter_webhook.status in [200, 201, 409]
+  until: _arbiter_webhook.status | default(0) in [200, 201]
   retries: 10
   delay: 3
-  changed_when: _arbiter_webhook.status in [200, 201]
   no_log: true
+  when: not _arbiter_webhook_exists

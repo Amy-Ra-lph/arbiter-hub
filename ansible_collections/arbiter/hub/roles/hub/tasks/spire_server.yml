@@ -29,10 +29,18 @@
         - /var/www/spire/.well-known
 
     - name: Export the SPIRE trust bundle
-      ansible.builtin.shell: >-
-        spire-server bundle show -socketPath {{ arbiter_spire_socket }}
-        > /etc/arbiter/spire/bundle.crt
-      changed_when: true
+      ansible.builtin.shell: |
+        set -euo pipefail
+        spire-server bundle show -socketPath {{ arbiter_spire_socket }} > /tmp/spire-bundle.crt.new
+        if cmp -s /tmp/spire-bundle.crt.new /etc/arbiter/spire/bundle.crt 2>/dev/null; then
+          rm -f /tmp/spire-bundle.crt.new
+          exit 100
+        fi
+        mv /tmp/spire-bundle.crt.new /etc/arbiter/spire/bundle.crt
+      register: _arbiter_bundle_export
+      changed_when: _arbiter_bundle_export.rc == 0
+      failed_when: _arbiter_bundle_export.rc not in [0, 100]
+      notify: reload nginx
 
     - name: Publish the bundle for agent HTTPS bootstrap
       ansible.builtin.copy:
@@ -42,11 +50,17 @@
         remote_src: true
 
     - name: Export the JSON bundle
-      ansible.builtin.shell: >-
-        spire-server bundle show -socketPath {{ arbiter_spire_socket }} -output json
-        > /etc/arbiter/spire/bundle.json
-      changed_when: true
-      failed_when: false
+      ansible.builtin.shell: |
+        set -euo pipefail
+        spire-server bundle show -socketPath {{ arbiter_spire_socket }} -output json > /tmp/spire-bundle.json.new
+        if cmp -s /tmp/spire-bundle.json.new /etc/arbiter/spire/bundle.json 2>/dev/null; then
+          rm -f /tmp/spire-bundle.json.new
+          exit 100
+        fi
+        mv /tmp/spire-bundle.json.new /etc/arbiter/spire/bundle.json
+      register: _arbiter_json_export
+      changed_when: _arbiter_json_export.rc == 0
+      failed_when: _arbiter_json_export.rc not in [0, 100]
 
     - name: Generate the JWKS from the SPKI keys
       ansible.builtin.script:
@@ -54,6 +68,8 @@
       register: _arbiter_jwks
       changed_when: _arbiter_jwks.rc == 0
       failed_when: false
+      when: _arbiter_json_export.rc | default(100) == 0
+      notify: reload nginx
 
     - name: Keep a copy of the JWKS under /etc
       ansible.builtin.copy:
@@ -73,12 +89,6 @@
     - name: Apply the SELinux labels now
       ansible.builtin.command: restorecon -R /var/www/spire
       changed_when: false
-      failed_when: false
-
-    - name: Reload nginx for the new SPIRE locations
-      ansible.builtin.systemd:
-        name: nginx
-        state: reloaded
       failed_when: false
 
     - name: Register SPIRE workload entries
