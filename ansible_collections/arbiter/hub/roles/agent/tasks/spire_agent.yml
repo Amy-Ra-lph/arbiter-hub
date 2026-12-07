@@ -5,10 +5,10 @@
   register: _arbiter_spire_conf
 
 - name: Point the SPIRE agent at the Hub
-  ansible.builtin.lineinfile:
+  ansible.builtin.replace:
     path: /etc/spire/agent/agent.conf
     regexp: '__SPIRE_SERVER__'
-    line: '{{ arbiter_hub_hostname }}'
+    replace: '{{ arbiter_hub_hostname }}'
   when: _arbiter_spire_conf.stat.exists
   notify: restart spire agent
 
@@ -56,16 +56,15 @@
       ansible.builtin.copy:
         dest: /etc/systemd/system/spire-agent.service.d/join-token.conf
         mode: '0644'
+        # yamllint disable rule:line-length
         content: |
           [Service]
           ExecStart=
-          ExecStart=/usr/local/bin/spire-agent run
-            -config /etc/spire/agent/agent.conf
+          ExecStart=/usr/local/bin/spire-agent run \
+            -config /etc/spire/agent/agent.conf \
             -joinToken {{ arbiter_spire_join_token }}
-          # The unix workload attestor must read /proc/<pid>/exe of root-owned
-          # workloads; without cap_sys_ptrace every fetch fails with
-          # "No identity issued".
           AmbientCapabilities=cap_sys_ptrace
+        # yamllint enable rule:line-length
       no_log: true
       notify: restart spire agent
 
