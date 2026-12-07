@@ -1,0 +1,50 @@
+---
+# Idempotency pair test for arbiter.hub.migrate.
+# Real runs assert "first changed, second no-op"; --check runs only validate
+# the task graph (nothing executes in check mode, so the paired assertions are
+# skipped there).
+- name: "migrate role idempotency test"
+  hosts: migrate
+  gather_facts: true
+  vars:
+    arbiter_config_env_required: false
+    arbiter_ipa_domain: test.example.com
+    arbiter_ipa_realm: TEST.EXAMPLE.COM
+    arbiter_ipa_admin_password: TestPassword123
+    arbiter_ipa_ds_password: TestDsPassword123
+    arbiter_idm_hostname: idm.test.example.com
+    arbiter_hub_hostname: hub.test.example.com
+    arbiter_agent_hostname: agent.test.example.com
+    arbiter_idp_type: local
+    arbiter_local_admin_password: TestLocalAdmin123
+    arbiter_local_admin_user: admin
+    arbiter_db_password: TestDbPassword123
+    arbiter_webhook_secret: TestWebhookSecret123
+    arbiter_service_password: TestServicePassword123
+    arbiter_agent_ip: 127.0.0.1
+    arbiter_deployment_mode: demo
+
+  tasks:
+    - name: "First run — must report changes"
+      ansible.builtin.include_role:
+        name: arbiter.hub.migrate
+      register: role_first_run
+
+    - name: "Assert first run changed something"
+      ansible.builtin.assert:
+        that: role_first_run is changed
+        fail_msg: "First run should have made changes"
+        quiet: true
+      when: not ansible_check_mode
+
+    - name: "Second run — must be idempotent"
+      ansible.builtin.include_role:
+        name: arbiter.hub.migrate
+      register: role_second_run
+
+    - name: "Assert second run is a no-op"
+      ansible.builtin.assert:
+        that: role_second_run is not changed
+        fail_msg: "Second run should be idempotent — zero changes"
+        quiet: true
+      when: not ansible_check_mode

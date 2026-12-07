@@ -1,0 +1,98 @@
+---
+- name: Create the DB and API drop-in directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - /etc/containers/systemd/arbiter-hub-api.container.d
+    - /etc/containers/systemd/arbiter-hub-db.container.d
+
+- name: Render the database password drop-in
+  ansible.builtin.copy:
+    dest: /etc/containers/systemd/arbiter-hub-db.container.d/password.conf
+    mode: '0600'
+    content: |
+      [Container]
+      Environment=POSTGRESQL_PASSWORD={{ arbiter_db_password }}
+  no_log: true
+  notify: daemon reload
+
+- name: Check if service password podman secret exists
+  ansible.builtin.command:
+    cmd: podman secret inspect arbiter-hub-admin-password
+  register: _arbiter_svc_secret_exists
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Check if webhook secret podman secret exists
+  ansible.builtin.command:
+    cmd: podman secret inspect arbiter-hub-webhook-secret
+  register: _arbiter_webhook_secret_exists
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Generate the service password when not set and no existing secret
+  ansible.builtin.set_fact:
+    arbiter_service_password: >-
+      {{ arbiter_service_password | default('', true)
+         | ternary(arbiter_service_password,
+           lookup('ansible.builtin.password', '/dev/null', length=32)) }}
+  no_log: true
+  when: >-
+    (arbiter_service_password | default('', true) | length == 0)
+    and _arbiter_svc_secret_exists.rc != 0
+
+- name: Check if DB password podman secret exists
+  ansible.builtin.command:
+    cmd: podman secret inspect arbiter-hub-db-password
+  register: _arbiter_db_secret_exists
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Create the DB password podman secret
+  containers.podman.podman_secret:
+    name: arbiter-hub-db-password
+    data: "{{ arbiter_db_password }}"
+    state: present
+  no_log: true
+  when: _arbiter_db_secret_exists.rc != 0
+
+- name: Create the admin password podman secret
+  containers.podman.podman_secret:
+    name: arbiter-hub-admin-password
+    data: "{{ arbiter_service_password }}"
+    state: present
+  no_log: true
+  when: _arbiter_svc_secret_exists.rc != 0
+
+- name: Create the webhook secret podman secret
+  containers.podman.podman_secret:
+    name: arbiter-hub-webhook-secret
+    data: "{{ arbiter_webhook_secret }}"
+    state: present
+  no_log: true
+  when: _arbiter_webhook_secret_exists.rc != 0
+
+- name: Start the hub quadlet containers
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    daemon_reload: true
+  loop:
+    - arbiter-hub-db
+    - arbiter-hub-api
+    - arbiter-hub-mcp
+    - arbiter-hub-ui
+
+- name: Wait for the API health endpoint
+  ansible.builtin.uri:
+    url: "http://localhost:{{ arbiter_api_port }}/health"
+    status_code: 200
+  register: _arbiter_api_wait
+  until: _arbiter_api_wait.status | default(0) == 200
+  retries: 30
+  delay: 2

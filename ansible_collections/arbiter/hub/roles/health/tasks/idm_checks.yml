@@ -1,0 +1,32 @@
+---
+- name: Check IPA services
+  ansible.builtin.command: ipactl status
+  register: _arbiter_health_idm
+  changed_when: false
+  failed_when: _arbiter_health_idm.rc != 0
+
+- name: Check the OIDC discovery endpoint
+  ansible.builtin.uri:
+    url: "https://{{ arbiter_idm_hostname | default(ansible_fqdn) }}/idp/.well-known/openid-configuration"
+    validate_certs: false
+    status_code: 200
+  register: _arbiter_health_oidc
+  failed_when: false
+
+- name: Assert the OIDC discovery endpoint responds
+  ansible.builtin.assert:
+    that:
+      - _arbiter_health_oidc.status | default(0) == 200
+    fail_msg: "OIDC discovery failed ({{ _arbiter_health_oidc.status | default('no response') }})"
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Assert the Keylime verifier is running
+  ansible.builtin.assert:
+    that:
+      - services['keylime_verifier.service'].state | default('stopped') == 'running'
+    fail_msg: "The Keylime verifier is not running"
+    quiet: true

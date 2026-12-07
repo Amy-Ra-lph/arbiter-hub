@@ -1,0 +1,18 @@
+---
+- name: IdM health checks
+  ansible.builtin.include_tasks: idm_checks.yml
+  when:
+    - not ansible_check_mode
+    - "'idm' in group_names"
+
+- name: Hub health checks
+  ansible.builtin.include_tasks: hub_checks.yml
+  when:
+    - not ansible_check_mode
+    - "'hub' in group_names"
+
+- name: Agent health checks
+  ansible.builtin.include_tasks: agent_checks.yml
+  when:
+    - not ansible_check_mode
+    - "'agent' in group_names"

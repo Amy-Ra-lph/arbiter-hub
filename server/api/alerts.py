@@ -1,3 +1,4 @@
+import hmac
 import logging
 import os
 
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from server.api.webhooks import dispatch_webhooks
 from server.auth.dependencies import get_caller
+from server.config import settings
 from server.models.db import (
     AttestationRecord,
     AttestationVerdict,
@@ -15,6 +17,7 @@ from server.models.db import (
     WorkloadState,
     get_session,
 )
+from server.ratelimit import limiter
 from server.state.machine import InvalidTransitionError, transition
 
 log = logging.getLogger(__name__)
@@ -45,7 +48,7 @@ async def _handle_falco_alert(alert: dict, session: AsyncSession) -> dict:
     if not _CONTAINER_ID_RE.match(container_id):
         raise HTTPException(
             status_code=400,
-            detail=f"invalid container.id: must be 12-64 hex characters",
+            detail="invalid container.id: must be 12-64 hex characters",
         )
 
     # Falco sends 12-char short container IDs; metadata stores full 64-char IDs.
@@ -120,6 +123,7 @@ async def _handle_falco_alert(alert: dict, session: AsyncSession) -> dict:
 
 
 @router.post("/api/alerts/falco")
+@limiter.limit("60/minute")
 async def receive_falco_alert(
     alert: dict,
     request: Request,
@@ -128,8 +132,28 @@ async def receive_falco_alert(
     from fastapi import HTTPException
 
     client = request.client
-    trusted = _ALERT_TRUSTED_IPS and client and client.host in _ALERT_TRUSTED_IPS
-    if not trusted:
+    trusted_ip = bool(_ALERT_TRUSTED_IPS and client and client.host in _ALERT_TRUSTED_IPS)
+
+    configured_secret = ""
+    webhook_secret = getattr(settings, "webhook_secret", None)
+    if webhook_secret is not None:
+        configured_secret = (
+            webhook_secret.get_secret_value()
+            if hasattr(webhook_secret, "get_secret_value")
+            else str(webhook_secret)
+        )
+
+    if configured_secret:
+        # Two layers: the sender must be on the trusted-IP list AND present
+        # the shared webhook secret. IP-only trust is spoofable from any
+        # process on the podman network.
+        if not trusted_ip:
+            raise HTTPException(status_code=403, detail="Alert source not in trusted IP list")
+        provided = request.headers.get("X-Arbiter-Webhook-Secret", "")
+        if not hmac.compare_digest(provided, configured_secret):
+            raise HTTPException(status_code=401, detail="Invalid or missing webhook secret")
+    elif not trusted_ip:
+        # Legacy/dev fallback: no secret configured, so require caller auth.
         caller = await get_caller(request)
         from server.auth.rbac import check_permission
 

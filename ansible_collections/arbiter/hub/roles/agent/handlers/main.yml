@@ -1,0 +1,32 @@
+---
+- name: restart keylime agent
+  ansible.builtin.systemd:
+    name: keylime_agent
+    state: restarted
+    daemon_reload: true
+
+- name: restart swtpm agent
+  ansible.builtin.systemd:
+    name: swtpm-agent
+    state: restarted
+    daemon_reload: true
+
+- name: restart falco
+  ansible.builtin.systemd:
+    name: falco-modern-bpf
+    state: restarted
+
+- name: restart spire agent
+  ansible.builtin.systemd:
+    name: spire-agent
+    state: restarted
+    daemon_reload: true
+
+- name: restart governed agent
+  ansible.builtin.command: podman restart governed-agent
+  changed_when: true
+  failed_when: false
+
+- name: restorecon swtpm
+  ansible.builtin.command: restorecon /var/lib/swtpm-bin
+  changed_when: false

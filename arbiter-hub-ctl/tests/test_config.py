@@ -1,5 +1,4 @@
 import pytest
-
 from arbiter_hub_ctl.config import ConfigError, load_config
 
 BASE_CONFIG = """

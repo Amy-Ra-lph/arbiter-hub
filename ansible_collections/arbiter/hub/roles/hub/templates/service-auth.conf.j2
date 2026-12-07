@@ -1,0 +1,24 @@
+[Container]
+{% if arbiter_idp_type == 'local' %}
+Environment=ARBITER_IDP_TYPE=local
+Environment=ARBITER_AUTH_MODE=local
+Environment=ARBITER_LOCAL_ADMIN_ENABLED=true
+Environment=ARBITER_LOCAL_ADMIN_PASSWORD={{ arbiter_local_admin_password }}
+Environment=ARBITER_LOCAL_SIGNING_KEY={{ arbiter_local_jwt_secret | default(_arbiter_local_jwt_secret | default('')) }}
+{% else %}
+Environment=ARBITER_AUTH_MODE=oidc
+Environment=ARBITER_OIDC_ISSUER={{ arbiter_oidc_issuer }}
+Environment=ARBITER_OIDC_CLIENT_ID={{ arbiter_oidc_client_id }}
+Environment=ARBITER_OIDC_UI_CLIENT_ID={{ arbiter_oidc_ui_client_id }}
+Environment=SSL_CERT_FILE={{ arbiter_combined_ca_path }}
+Volume={{ arbiter_combined_ca_path }}:{{ arbiter_combined_ca_path }}:ro,Z
+Environment=ARBITER_LOCAL_ADMIN_ENABLED=true
+Environment=ARBITER_LOCAL_ADMIN_PASSWORD={{ arbiter_service_password }}
+Environment=ARBITER_LOCAL_SIGNING_KEY={{ _arbiter_local_jwt_secret }}
+{% endif %}
+{% if arbiter_spnego_available | default(false) and arbiter_idp_type != 'local' %}
+Environment=ARBITER_SPNEGO_ENABLED=true
+Environment=ARBITER_SPNEGO_KEYTAB=/etc/arbiter-hub/http.keytab
+Environment=ARBITER_SPNEGO_PRINCIPAL=HTTP/{{ arbiter_hub_hostname }}
+Volume={{ arbiter_spnego_keytab }}:/etc/arbiter-hub/http.keytab:ro,Z
+{% endif %}

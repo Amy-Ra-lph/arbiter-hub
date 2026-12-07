@@ -6,7 +6,6 @@ import asyncio
 import json
 import os
 from contextlib import contextmanager
-from pathlib import Path
 
 import click
 import httpx
@@ -16,7 +15,9 @@ from .auth import AuthError, TokenProvider
 from .client import HubAPIError, HubClient
 from .commands import enroll as enroll_cmd
 from .commands import generate_env as generate_env_cmd
-from .commands import list_cmd, revoke as revoke_cmd, status as status_cmd
+from .commands import list_cmd
+from .commands import revoke as revoke_cmd
+from .commands import status as status_cmd
 from .config import AppConfig, ConfigError, load_config
 from .providers.ipa import IPAClient, IPAError
 
@@ -70,7 +71,10 @@ def _is_healthy(payload: dict) -> bool:
 
 
 @click.group()
-@click.option("--config", "config_path", type=click.Path(), default=None, help="Path to config.toml")
+@click.option(
+    "--config", "config_path", type=click.Path(),
+    default=None, help="Path to config.toml",
+)
 @click.option("--json", "json_output", is_flag=True, default=False, help="Machine-readable output")
 @click.option("--verify/--no-verify", "verify", default=False, help="Verify TLS certificates")
 @click.pass_context
@@ -137,7 +141,10 @@ def workload_list(ctx, config_path, json_output, verify, state, workload_type, c
 @click.option("--type", "workload_type", default=None, help="Workload type")
 @click.option("--backends", "backends", default=None, help="Comma-separated backend list")
 @click.pass_context
-def workload_enroll(ctx, config_path, json_output, verify, name, principal, workload_type, backends):
+def workload_enroll(
+    ctx, config_path, json_output, verify, name, principal,
+    workload_type, backends,
+):
     """Enroll a workload via /ci/enroll."""
     try:
         cfg, as_json, do_verify = _effective(ctx, config_path, json_output, verify)
@@ -250,6 +257,85 @@ def workload_generate_env(ctx, config_path, json_output, verify, workload_id, ou
         click.echo(json.dumps({"path": str(path)}, indent=2))
         return
     click.echo(f"Wrote {path}")
+
+
+@main.group()
+def cluster():
+    """Cluster lifecycle operations (install, upgrade, migrate, rollback)."""
+
+
+def _run_cluster_command(ctx, action, inventory, **kwargs):
+    from .commands import cluster as cluster_cmd
+
+    try:
+        runner = action(cluster_cmd, inventory, **kwargs)
+    except cluster_cmd.ClusterError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        ctx.exit(1)
+        return
+    ctx.exit(0 if cluster_cmd.succeeded(runner) else 1)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.option("--tags", default=None, help="Limit to roles: idm,hub,agent")
+@click.pass_context
+def install(ctx, inventory, tags):
+    """Install the Arbiter Hub cluster."""
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.install(inv, **kw), inventory, tags=tags)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.option("--version", default=None, help="Target version tag")
+@click.pass_context
+def upgrade(ctx, inventory, version):
+    """Upgrade the Arbiter Hub cluster."""
+
+    _run_cluster_command(
+        ctx, lambda mod, inv, **kw: mod.upgrade(inv, **kw), inventory, version=version
+    )
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.pass_context
+def rollback(ctx, inventory):
+    """Roll back the last upgrade."""
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.rollback(inv, **kw), inventory)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.pass_context
+def migrate(ctx, inventory):
+    """Apply schema migrations."""
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.migrate(inv, **kw), inventory)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.pass_context
+def health(ctx, inventory):
+    """Run the cluster health check."""
+
+    _run_cluster_command(ctx, lambda mod, inv, **kw: mod.health(inv, **kw), inventory)
+
+
+@cluster.command()
+@click.option("--inventory", required=True, type=click.Path(exists=True))
+@click.option("--output", default=None, help="Backup output directory")
+@click.pass_context
+def backup(ctx, inventory, output):
+    """Back up the Hub database."""
+
+    _run_cluster_command(
+        ctx, lambda mod, inv, **kw: mod.backup(inv, **kw),
+        inventory, output=output,
+    )
 
 
 if __name__ == "__main__":

@@ -17,3 +17,4 @@ deploy/partner/site.env
 deploy/partner/output/
 
 .worktrees/
+ansible_collections/arbiter/hub/*.tar.gz

@@ -1,0 +1,19 @@
+---
+arbiter_ipa_realm: ""
+arbiter_ipa_ds_password: ""
+arbiter_idm_hostname: "{{ ansible_fqdn }}"
+arbiter_hub_hostname: "hub.arbiter.demo"
+arbiter_dns_forwarder: "10.11.5.19"
+arbiter_ahdapa_client_secret: ""        # generated when empty
+arbiter_ahdapa_admin_password: ""       # falls back to the IPA admin password
+arbiter_ahdapa_rate_limit: 50
+arbiter_ahdapa_clients_toml: /etc/ahdapa/clients.toml
+arbiter_ahdapa_users_toml: /etc/ahdapa/users.toml
+arbiter_ahdapa_config: /etc/ahdapa/ahdapa.toml
+arbiter_ahdapa_kit: /usr/share/doc/ahdapa/ipa
+arbiter_skip_ipa_client: true
+arbiter_oauth2_schema_candidates:
+  - /usr/local/lib/idm-image-mode/schema/80oauth2.ldif
+  - /usr/share/idm-image-mode/schema/80oauth2.ldif
+  - /opt/idm-image-mode/config/schema/80oauth2.ldif
+arbiter_keylime_tenant_require_ek_cert: false

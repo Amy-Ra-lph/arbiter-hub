@@ -7,6 +7,8 @@ from pydantic import BaseModel
 from server.auth.dependencies import get_caller
 from server.auth.models import CallerIdentity
 from server.config import settings
+from server.models.db import get_session as get_db_session
+from server.ratelimit import limiter
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +33,8 @@ class LocalLoginRequest(BaseModel):
 
 
 @router.post("/auth/local")
-async def local_login(body: LocalLoginRequest):
+@limiter.limit("10/minute")
+async def local_login(request: Request, body: LocalLoginRequest):
     if settings.auth_mode != "local" and not settings.local_admin_enabled:
         raise HTTPException(status_code=404, detail="local auth not enabled")
     if not settings.local_admin_password.get_secret_value():
@@ -43,6 +46,34 @@ async def local_login(body: LocalLoginRequest):
     if not provider.verify_password(body.password):
         raise HTTPException(status_code=401, detail="invalid credentials")
     return provider.issue_token(principal=body.username)
+
+
+@router.post("/auth/token")
+async def local_token(request: Request, session=Depends(get_db_session)):
+    """OAuth2 password grant for standalone deployments (ARBITER_IDP_TYPE=local)."""
+    if settings.idp_type != "local":
+        raise HTTPException(status_code=404, detail="local idp not enabled")
+
+    form = await request.form()
+    username = form.get("username")
+    password = form.get("password")
+    if not username or not password:
+        raise HTTPException(status_code=422, detail="username and password are required")
+
+    from sqlalchemy import select
+
+    from server.auth.local import LocalAuthProvider, verify_local_user_password
+    from server.models.db import LocalUser
+
+    result = await session.execute(select(LocalUser).where(LocalUser.username == username))
+    user = result.scalar_one_or_none()
+    if user is None or not verify_local_user_password(password, username, user.password_hash):
+        raise HTTPException(status_code=401, detail="invalid credentials")
+    if not settings.local_signing_key:
+        raise HTTPException(status_code=503, detail="ARBITER_LOCAL_SIGNING_KEY is not configured")
+
+    provider = LocalAuthProvider(admin_password_hash="", signing_key=settings.local_signing_key)
+    return provider.issue_token(principal=user.username)
 
 
 _spnego_provider = None
@@ -94,7 +125,7 @@ async def negotiate_login(request: Request):
         logger.warning("SPNEGO validation failed: %s", exc)
         return JSONResponse(
             status_code=401,
-            content={"detail": f"SPNEGO validation failed: {exc}"},
+            content={"detail": "SPNEGO validation failed"},
             headers={"WWW-Authenticate": "Negotiate"},
         )
 

@@ -3,14 +3,12 @@ import re
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, field_validator
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from server.auth.dependencies import require_permission
 from server.auth.models import CallerIdentity
+from server.ratelimit import limiter
 
 router = APIRouter()
-limiter = Limiter(key_func=get_remote_address)
 
 _OCI_REF_RE = re.compile(
     r"^[a-zA-Z0-9]([a-zA-Z0-9._/-]*[a-zA-Z0-9])?(@sha256:[a-f0-9]{64})?(:[a-zA-Z0-9._-]+)?$"

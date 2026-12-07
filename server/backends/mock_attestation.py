@@ -88,7 +88,9 @@ class MockAttestationBackend:
 
     async def revoke(self, workload: Workload) -> RevokeResult:
         return RevokeResult(
-            success=True, backend="mock_attestation", detail={"note": "trustee has no revocation API"}
+            success=True,
+            backend="mock_attestation",
+            detail={"note": "trustee has no revocation API"},
         )
 
     async def health(self) -> BackendHealth:

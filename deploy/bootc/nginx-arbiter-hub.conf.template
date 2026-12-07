@@ -2,11 +2,14 @@ server {
     listen 443 ssl;
     server_name __HOSTNAME__;
 
-    ssl_certificate     /etc/pki/arbiter/server.crt;
-    ssl_certificate_key /etc/pki/arbiter/server.key;
+    # certmonger (hub-firstboot Step 2) writes the IPA-issued cert here.
+    # Keep these paths in sync with hub-firstboot.sh:47-50.
+    ssl_certificate     /etc/pki/arbiter-hub/server.crt;
+    ssl_certificate_key /etc/pki/arbiter-hub/server.key;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
-    # Falco alert route carries the /api prefix itself.
+    # The Falco alert route is registered as /api/alerts/falco (it already
+    # carries the prefix), so the generic /api/ strip would 404 it.
     location = /api/alerts/falco {
         proxy_pass http://127.0.0.1:__API_PORT__/api/alerts/falco;
         proxy_set_header Host $host;
@@ -16,6 +19,7 @@ server {
     }
 
     location /api/ {
+        # The API serves /workloads, /health, … with no /api prefix; strip it.
         proxy_pass http://127.0.0.1:__API_PORT__/;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -23,12 +27,15 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
+    # SPIRE trust bundle for agent bootstrap (see agent-firstboot.sh Step 4).
+    # Served from /var/www/spire because /usr/share is read-only on bootc.
     location = /spire-bundle.crt {
         root /var/www/spire;
         default_type application/x-pem-file;
         add_header Cache-Control "no-store";
     }
 
+    # JWKS for ahdapa SPIFFE federation (generated in hub-firstboot Step 9).
     location = /.well-known/spire-jwks.json {
         root /var/www/spire;
         default_type application/json;
@@ -61,7 +68,8 @@ server {
         proxy_read_timeout 300s;
     }
 
-    # Hub MCP server (arbiter-hub-mcp, local)
+    # MCP streamable-HTTP endpoint lives at /mcp (no trailing slash); clients
+    # POST JSON-RPC there. Keep /mcp/ for any client that appends a slash.
     location = /mcp {
         proxy_pass http://127.0.0.1:__MCP_PORT__/mcp;
         proxy_set_header Host $host;

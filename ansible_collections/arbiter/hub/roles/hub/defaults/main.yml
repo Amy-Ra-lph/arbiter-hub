@@ -1,0 +1,36 @@
+---
+arbiter_hub_hostname: "{{ ansible_fqdn }}"
+arbiter_idm_hostname: ""
+arbiter_db_password: ""
+arbiter_webhook_secret: ""          # generated when empty
+arbiter_service_password: ""        # generated when empty
+arbiter_api_port: 8400
+arbiter_mcp_port: 8401
+arbiter_ui_port: 8080
+arbiter_eda_port: 5001
+arbiter_agent_hostname: agent
+arbiter_agent_ip: ""
+arbiter_enforcement_mcp_port: 8900
+arbiter_linux_mcp_port: 8000
+arbiter_oidc_issuer: "https://{{ arbiter_idm_hostname }}/idp"
+arbiter_oidc_client_id: arbiter-hub
+arbiter_oidc_ui_client_id: arbiter-hub-ui
+arbiter_oidc_ui_scopes: "openid profile attestation-admin"
+arbiter_combined_ca_path: /etc/arbiter/combined-ca-bundle.pem
+arbiter_cert_dir: /etc/pki/arbiter-hub
+arbiter_spnego_keytab: /etc/arbiter-hub/http.keytab
+arbiter_eda_inventory_dir: /var/lib/arbiter-eda/inventory
+arbiter_spire_socket: /tmp/spire-server/private/api.sock
+arbiter_spire_trust_domain: arbiter.demo
+arbiter_spire_agent_parent: "spiffe://{{ arbiter_spire_trust_domain }}/agent/arbiter-agent"
+arbiter_spire_workloads:
+  - spiffe://{{ arbiter_spire_trust_domain }}/workload/arbiter-hub-api
+  - spiffe://{{ arbiter_spire_trust_domain }}/workload/governed-agent
+  - spiffe://{{ arbiter_spire_trust_domain }}/workload/enforcement-mcp
+arbiter_container_images: []
+arbiter_skip_ipa_client: false
+arbiter_idp_type: ahdapa
+arbiter_local_admin_user: admin
+arbiter_local_admin_password: ""
+arbiter_local_jwt_secret: ""
+arbiter_local_jwt_expiry: 3600

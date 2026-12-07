@@ -6,6 +6,12 @@ ConditionPathExists=!/var/lib/arbiter-hub/.agent-firstboot-complete
 
 [Service]
 Type=oneshot
+# Keep the unit active after ExecStart exits and don't SIGTERM children on
+# stop: the script starts the long-lived governed-agent container; tearing
+# down the oneshot cgroup kills its conmon ("stop-sigterm timed out" ->
+# TimeoutStopFailureMode=abort -> unit FAILURE even though provisioning ok).
+RemainAfterExit=yes
+KillMode=process
 ExecStart=/usr/local/sbin/arbiter-agent-firstboot
 TimeoutStartSec=1800
 StandardOutput=journal+console

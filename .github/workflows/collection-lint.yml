@@ -1,0 +1,52 @@
+---
+name: Collection Lint
+on:
+  pull_request:
+    paths:
+      - 'ansible_collections/**'
+      - 'server/**'
+      - 'tests/**'
+  push:
+    branches: [main]
+
+jobs:
+  ansible-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ansible-lint
+      - run: ansible-lint ansible_collections/arbiter/hub/ --profile production
+
+  yamllint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install yamllint
+      - run: yamllint ansible_collections/arbiter/hub/
+
+  ansible-test-sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ansible-core
+      - working-directory: ansible_collections/arbiter/hub
+        run: ansible-test sanity --color yes
+
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ruff
+      - run: ruff check

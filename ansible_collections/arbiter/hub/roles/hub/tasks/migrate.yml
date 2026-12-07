@@ -1,0 +1,9 @@
+---
+- name: Apply Alembic migrations inside the API container
+  ansible.builtin.command:
+    cmd: >-
+      podman exec -e ALEMBIC_DB_PASSWORD={{ arbiter_db_password }}
+      arbiter-hub-api alembic upgrade head
+  register: _arbiter_alembic
+  changed_when: "'Running upgrade' in _arbiter_alembic.stdout"
+  no_log: true

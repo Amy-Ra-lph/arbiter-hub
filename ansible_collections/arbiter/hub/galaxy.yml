@@ -1,0 +1,29 @@
+---
+namespace: arbiter
+name: hub
+version: 0.1.0
+readme: README.md
+authors:
+  - Amy Ralph <afarley@redhat.com>
+description: >-
+  Arbiter Hub lifecycle management — install, migrate, upgrade, rollback,
+  and health checks for the IdM, Hub and Agent nodes.
+license:
+  - Apache-2.0
+tags:
+  - security
+  - linux
+  - arbiter
+  - attestation
+  - freeipa
+  - keylime
+  - spire
+dependencies:
+  freeipa.ansible_freeipa: ">=1.13.0"
+  community.general: ">=8.0.0"
+  containers.podman: ">=1.12.0"
+  ansible.posix: ">=1.5.0"
+repository: https://gitlab.cee.redhat.com/identity-management/arbiter-hub
+build_ignore:
+  - .github
+  - .gitlab

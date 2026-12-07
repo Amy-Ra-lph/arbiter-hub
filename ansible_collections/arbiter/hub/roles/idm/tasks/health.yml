@@ -1,0 +1,31 @@
+---
+- name: Check IPA services
+  ansible.builtin.command: ipactl status
+  register: _arbiter_health_ipactl
+  changed_when: false
+  failed_when: _arbiter_health_ipactl.rc != 0
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Assert ahdapa and httpd are running
+  ansible.builtin.assert:
+    that:
+      - services['ahdapa.service'].state | default('stopped') == 'running'
+      - services['httpd.service'].state | default('stopped') == 'running'
+    fail_msg: "ahdapa or httpd is not running"
+    quiet: true
+  when:
+    - not ansible_check_mode
+    - _arbiter_ahdapa_kit_stat.stat.exists | default(false)
+
+- name: Check that the OIDC discovery document is served
+  ansible.builtin.uri:
+    url: "https://{{ arbiter_idm_hostname }}/idp/.well-known/openid-configuration"
+    validate_certs: false
+    status_code: 200
+  register: _arbiter_oidc_discovery
+  retries: 10
+  delay: 3
+  until: _arbiter_oidc_discovery.status | default(0) == 200
+  when: _arbiter_ahdapa_kit_stat.stat.exists | default(false)

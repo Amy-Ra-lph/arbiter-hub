@@ -1,0 +1,33 @@
+---
+- name: Validate required shared variables
+  ansible.builtin.assert:
+    that:
+      - arbiter_ipa_domain | length > 0
+      - arbiter_ipa_admin_password | length > 0
+    fail_msg: >-
+      Required variables missing. Set IPA_DOMAIN and IPA_ADMIN_PASSWORD in
+      config.env or pass them as inventory/extra-vars.
+    quiet: true
+
+- name: Validate realm when provided
+  ansible.builtin.assert:
+    that:
+      - arbiter_ipa_realm is match('^[A-Z0-9.-]+$')
+    fail_msg: "IPA_REALM must be upper-case (e.g. ARBITER.DEMO)"
+  when: arbiter_ipa_realm | length > 0
+
+- name: Reject the demo password in production mode
+  ansible.builtin.assert:
+    that:
+      - arbiter_ipa_admin_password != 'Secret123!'
+    fail_msg: "The demo password Secret123! is rejected when arbiter_deployment_mode=production"
+    quiet: true
+  when: arbiter_deployment_mode == 'production'
+
+- name: Validate standalone-mode variables
+  ansible.builtin.assert:
+    that:
+      - arbiter_local_admin_password | default('') | length > 0
+    fail_msg: "ARBITER_LOCAL_ADMIN_PASSWORD is required when arbiter_idp_type=local"
+    quiet: true
+  when: arbiter_idp_type == 'local'

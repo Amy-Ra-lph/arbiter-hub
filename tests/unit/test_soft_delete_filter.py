@@ -1,8 +1,6 @@
 """Verify soft-deleted workloads are excluded from list queries."""
 
-import re
 
-import pytest
 
 from server.api.workloads import list_workloads
 

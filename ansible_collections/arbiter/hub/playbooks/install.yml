@@ -1,0 +1,28 @@
+---
+- name: Install the IdM node
+  hosts: idm
+  become: true
+  roles:
+    - role: arbiter.hub.idm
+  tags: [idm]
+
+- name: Install the Hub node
+  hosts: hub
+  become: true
+  roles:
+    - role: arbiter.hub.hub
+  tags: [hub]
+
+- name: Install the Agent node
+  hosts: agent
+  become: true
+  roles:
+    - role: arbiter.hub.agent
+  tags: [agent]
+
+- name: Verify cluster health
+  hosts: all
+  become: true
+  roles:
+    - role: arbiter.hub.health
+  tags: [health]

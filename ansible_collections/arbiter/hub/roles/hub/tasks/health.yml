@@ -1,0 +1,29 @@
+---
+- name: Check the Hub API health endpoint
+  ansible.builtin.uri:
+    url: "http://localhost:{{ arbiter_api_port }}/health"
+    status_code: 200
+  register: _arbiter_hub_health
+  until: _arbiter_hub_health.status | default(0) == 200
+  retries: 20
+  delay: 3
+
+- name: Assert the Hub API reports healthy backends
+  ansible.builtin.assert:
+    that:
+      - _arbiter_hub_health.json.status == 'ok'
+    fail_msg: "Hub API health check failed: {{ _arbiter_hub_health.json | default({}) }}"
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Assert nginx and the EDA controller are running
+  ansible.builtin.assert:
+    that:
+      - services['nginx.service'].state | default('stopped') == 'running'
+      - services['arbiter-eda.service'].state | default('stopped') == 'running'
+    fail_msg: "Required hub services are not running"
+    quiet: true
+  when: not ansible_check_mode

@@ -1,0 +1,94 @@
+---
+- name: Wait for the Hub API front door
+  ansible.builtin.uri:
+    url: "{{ arbiter_hub_api_url }}/health"
+    validate_certs: false
+    status_code: 200
+  register: _arbiter_hub_api
+  until: _arbiter_hub_api.status | default(0) == 200
+  retries: 20
+  delay: 5
+  failed_when: false
+
+- name: Authenticate to the Hub API
+  when: _arbiter_hub_api.status | default(0) == 200
+  block:
+    - name: Try Kerberos SPNEGO authentication
+      ansible.builtin.shell: |
+        set -o pipefail
+        kinit -k -t /etc/krb5.keytab "host/{{ arbiter_agent_hostname }}" 2>/dev/null || exit 0
+        klist -s 2>/dev/null || exit 0
+        curl -sk --negotiate -u : -X POST "{{ arbiter_hub_api_url }}/auth/negotiate" \
+          | python3 -c "import sys,json; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null || true
+      register: _arbiter_spnego_token
+      changed_when: false
+      no_log: true
+
+    - name: Fall back to password authentication
+      ansible.builtin.uri:
+        url: "{{ arbiter_hub_api_url }}/auth/local"
+        method: POST
+        body_format: json
+        body:
+          username: "{{ (arbiter_idp_type == 'local') | ternary(arbiter_local_admin_user, 'admin') }}"
+          password: >-
+            {{ (arbiter_idp_type == 'local')
+               | ternary(arbiter_local_admin_password | default(''),
+                         arbiter_service_password | default('')) }}
+        validate_certs: false
+        status_code: [200, 201]
+      register: _arbiter_password_token
+      failed_when: false
+      no_log: true
+      when: >-
+        arbiter_idp_type == 'local'
+        or (_arbiter_spnego_token.stdout | default('') | length == 0)
+
+    - name: Record the password-grant token
+      ansible.builtin.set_fact:
+        _arbiter_password_token_value: "{{ _arbiter_password_token.json.access_token | default('') }}"
+      no_log: true
+      when: _arbiter_password_token is defined and _arbiter_password_token.json is defined
+
+    - name: Resolve the Hub API token
+      ansible.builtin.set_fact:
+        _arbiter_hub_token: >-
+          {{ (_arbiter_spnego_token.stdout | default('') | trim)
+             or (_arbiter_password_token_value | default('')) }}
+      no_log: true
+
+    - name: Register this agent with the Hub API
+      ansible.builtin.uri:
+        url: "{{ arbiter_hub_api_url }}/workloads"
+        method: POST
+        body_format: json
+        headers:
+          Authorization: "Bearer {{ _arbiter_hub_token }}"
+        body:
+          ipa_principal: "{{ arbiter_agent_principal }}"
+          display_name: "agent-{{ arbiter_agent_hostname }}"
+          workload_type: bootc
+          backend_types: ["keylime"]
+          metadata:
+            role: agent
+            falco: true
+            hostname: "{{ arbiter_agent_hostname }}"
+        status_code: [200, 201, 409]
+        validate_certs: false
+      register: _arbiter_registration
+      until: _arbiter_registration.status | default(0) in [200, 201, 409]
+      retries: 5
+      delay: 5
+      changed_when: _arbiter_registration.status | default(0) in [200, 201]
+      failed_when: false
+      no_log: true
+
+    - name: Warn when the Hub API token could not be obtained
+      ansible.builtin.debug:
+        msg: "No Hub API token — workload registration deferred to a manual step"
+      when: _arbiter_hub_token | length == 0
+
+- name: Warn when the Hub API is unreachable
+  ansible.builtin.debug:
+    msg: "Hub API not reachable — workload registration deferred"
+  when: _arbiter_hub_api.status | default(0) != 200

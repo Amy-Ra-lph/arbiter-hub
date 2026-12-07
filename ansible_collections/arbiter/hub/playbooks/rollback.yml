@@ -1,0 +1,29 @@
+---
+- name: Roll back the schema
+  hosts: hub
+  become: true
+  tasks:
+    - name: Downgrade one Alembic revision
+      ansible.builtin.include_role:
+        name: arbiter.hub.migrate
+        tasks_from: rollback.yml
+
+- name: Restart the Hub containers
+  hosts: hub
+  become: true
+  tasks:
+    - name: Restart API, MCP and UI
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: restarted
+      loop:
+        - arbiter-hub-api
+        - arbiter-hub-mcp
+        - arbiter-hub-ui
+
+- name: Verify cluster health
+  hosts: all
+  become: true
+  roles:
+    - role: arbiter.hub.health
+  tags: [health]

@@ -1,8 +1,15 @@
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from unittest.mock import MagicMock
+
 import pytest
+from httpx import ASGITransport, AsyncClient
 
 from server.kbs.gate import check_kbs_gate
 from server.kbs.store import decrypt_secret, encrypt_secret
-from server.models.db import WorkloadState
+from server.main import create_app
+from server.models.db import WorkloadState, WorkloadType, get_session
 
 
 def test_encrypt_decrypt_roundtrip():
@@ -60,16 +67,6 @@ async def test_gate_denies_stale_attestation():
 
 
 # --- Integration tests: KBS retrieve endpoint ---
-
-import uuid
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
-
-from httpx import ASGITransport, AsyncClient
-
-from server.main import create_app
-from server.models.db import KBSSecret, Workload, WorkloadType, get_session
 
 
 @dataclass

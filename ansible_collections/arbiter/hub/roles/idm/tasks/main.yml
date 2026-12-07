@@ -1,0 +1,19 @@
+---
+- name: Include the common role
+  ansible.builtin.include_role:
+    name: arbiter.hub.common
+
+- name: Install the IPA server
+  ansible.builtin.include_tasks: ipa_server.yml
+
+- name: Configure the OAuth2 LDAP schema and DIT
+  ansible.builtin.include_tasks: oauth2_schema.yml
+
+- name: Deploy the ahdapa OIDC provider
+  ansible.builtin.include_tasks: ahdapa.yml
+
+- name: Configure the Keylime verifier and registrar
+  ansible.builtin.include_tasks: keylime.yml
+
+- name: Verify IdM health
+  ansible.builtin.include_tasks: health.yml

@@ -1,0 +1,53 @@
+---
+- name: Include the common role
+  ansible.builtin.include_role:
+    name: arbiter.hub.common
+
+- name: Request the TLS certificate from IPA
+  ansible.builtin.include_tasks: tls_cert.yml
+  when:
+    - not ansible_check_mode
+    - arbiter_idp_type != 'local'
+
+- name: Configure Kerberos service authentication
+  ansible.builtin.include_tasks: spnego.yml
+  when:
+    - not ansible_check_mode
+    - arbiter_idp_type != 'local'
+
+- name: Configure standalone local authentication
+  ansible.builtin.include_tasks: local_auth.yml
+  when: arbiter_idp_type == 'local'
+
+- name: Configure nginx TLS termination
+  ansible.builtin.include_tasks: nginx.yml
+  when: not ansible_check_mode
+
+- name: Configure OIDC auth mode and CA trust
+  ansible.builtin.include_tasks: oidc.yml
+
+- name: Configure and start containers
+  ansible.builtin.include_tasks: containers.yml
+  when: not ansible_check_mode
+
+- name: Apply database migrations
+  ansible.builtin.include_tasks: migrate.yml
+  when: not ansible_check_mode
+
+- name: Deploy Keylime on the Hub node (standalone)
+  ansible.builtin.include_tasks: keylime_local.yml
+  when:
+    - not ansible_check_mode
+    - arbiter_idp_type == 'local'
+
+- name: Configure the EDA controller
+  ansible.builtin.include_tasks: eda.yml
+  when: not ansible_check_mode
+
+- name: Configure the SPIRE server
+  ansible.builtin.include_tasks: spire_server.yml
+  when: not ansible_check_mode
+
+- name: Verify hub health
+  ansible.builtin.include_tasks: health.yml
+  when: not ansible_check_mode

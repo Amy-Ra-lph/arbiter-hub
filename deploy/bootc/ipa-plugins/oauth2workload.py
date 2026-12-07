@@ -317,7 +317,8 @@ class oauth2workload_find(LDAPSearch):
         capability = options.pop("find_capability", None)
 
         if skill:
-            skill_filter = "(oauth2workloadskill=%s)" % ldap_filter.escape_filter_chars(skill)
+            escaped_skill = ldap_filter.escape_filter_chars(skill)
+            skill_filter = f"(oauth2workloadskill={escaped_skill})"
             filters = ldap.combine_filters([filters, skill_filter], ldap.MATCH_ALL)
 
         if capability:
@@ -329,9 +330,10 @@ class oauth2workload_find(LDAPSearch):
                 ("cn", "oauth2"),
                 self.api.env.basedn,
             )
+            escaped_cap = ldap_filter.escape_filter_chars(capability)
             scope_filter = (
                 "(&(objectClass=oauth2DelegationRule)"
-                "(oauth2delegatescope=%s))" % ldap_filter.escape_filter_chars(capability)
+                f"(oauth2delegatescope={escaped_cap}))"
             )
             try:
                 deleg_entries = ldap.get_entries(
@@ -347,7 +349,7 @@ class oauth2workload_find(LDAPSearch):
                     sources.add(str(src))
 
             if sources:
-                cn_filters = ["(cn=%s)" % ldap_filter.escape_filter_chars(s) for s in sources]
+                cn_filters = [f"(cn={ldap_filter.escape_filter_chars(s)})" for s in sources]
                 cap_filter = ldap.combine_filters(cn_filters, ldap.MATCH_ANY)
                 filters = ldap.combine_filters([filters, cap_filter], ldap.MATCH_ALL)
             else:
@@ -406,10 +408,11 @@ class oauth2workload_show_card(Command):
             ("cn", "oauth2"),
             self.api.env.basedn,
         )
+        escaped_cn = ldap_filter.escape_filter_chars(cn)
         filt = (
             "(&(objectClass=oauth2DelegationRule)"
-            "(oauth2delegatesource=%s)"
-            "(!(oauth2enabled=FALSE)))" % ldap_filter.escape_filter_chars(cn)
+            f"(oauth2delegatesource={escaped_cn})"
+            "(!(oauth2enabled=FALSE)))"
         )
 
         try:
@@ -457,7 +460,7 @@ class oauth2workload_show_card(Command):
                 "hostgroups": sorted(all_hostgroups),
                 "services": sorted(all_services),
             },
-            "iss": "https://%s" % self.api.env.host,
+            "iss": f"https://{self.api.env.host}",
             "iat": now,
             "exp": now + ttl_secs,
         }
@@ -470,6 +473,6 @@ class oauth2workload_show_card(Command):
             card["description"] = description
 
         return dict(
-            summary='Agent card for "%s"' % cn,
+            summary=f'Agent card for "{cn}"',
             result=card,
         )

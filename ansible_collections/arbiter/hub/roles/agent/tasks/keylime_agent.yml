@@ -1,0 +1,158 @@
+---
+- name: Check for the Keylime agent config
+  ansible.builtin.stat:
+    path: /etc/keylime/agent.conf
+  register: _arbiter_agent_conf
+
+- name: Configure the Keylime agent
+  when: _arbiter_agent_conf.stat.exists
+  block:
+    - name: Point the agent at the registrar
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/agent.conf
+        regexp: '^registrar_ip'
+        line: >-
+          registrar_ip = "{{ (arbiter_idp_type == 'local') | ternary(arbiter_hub_hostname, arbiter_idm_hostname) }}"
+
+      notify: restart keylime agent
+
+    - name: Bind the agent API to all interfaces
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/agent.conf
+        regexp: '^ip = .*'
+        line: 'ip = "0.0.0.0"'
+      notify: restart keylime agent
+
+    - name: Advertise the routable agent address
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/agent.conf
+        regexp: '^contact_ip'
+        line: 'contact_ip = "{{ arbiter_agent_ip | default(ansible_default_ipv4.address, true) }}"'
+      notify: restart keylime agent
+
+    - name: Check existing SELinux port labels for swtpm
+      ansible.builtin.shell: |
+        set -o pipefail
+        semanage port -l | grep -q 'keylime_port_t.*tcp.*{{ item }}'
+      loop: [2321, 2322]
+      register: _arbiter_seport_check
+      changed_when: false
+      failed_when: false
+
+    - name: Label the swtpm ports for SELinux
+      ansible.builtin.command: semanage port -m -t keylime_port_t -p tcp {{ item.item }}
+      loop: "{{ _arbiter_seport_check.results }}"
+      when: item.rc != 0
+      register: _arbiter_semanage
+      changed_when: _arbiter_semanage.rc == 0
+      failed_when: false
+
+- name: Check for swtpm
+  ansible.builtin.command: command -v swtpm
+  register: _arbiter_swtpm_check
+  changed_when: false
+  failed_when: false
+
+- name: Configure swtpm for the virtual TPM
+  when: _arbiter_swtpm_check.rc == 0
+  block:
+    - name: Create the swtpm state directory
+      ansible.builtin.file:
+        path: "{{ arbiter_swtpm_state }}"
+        state: directory
+        mode: '0755'
+
+    # Fedora 44 SELinux denies systemd exec of swtpm_exec_t (203/EXEC).
+    # A copy labelled bin_t runs; use fcontext so it survives relabels.
+    - name: Copy swtpm for the bin_t workaround
+      ansible.builtin.copy:
+        src: /usr/bin/swtpm
+        dest: /var/lib/swtpm-bin
+        remote_src: true
+        mode: '0755'
+      when: not ansible_check_mode
+
+    - name: Label the swtpm copy bin_t
+      community.general.sefcontext:
+        target: /var/lib/swtpm-bin
+        setype: bin_t
+        state: present
+      notify: restorecon swtpm
+
+    - name: Apply the SELinux label
+      ansible.builtin.command: restorecon /var/lib/swtpm-bin
+      changed_when: false
+
+    - name: Initialise the swtpm state
+      ansible.builtin.command: >-
+        swtpm_setup --tpmstate {{ arbiter_swtpm_state }} --tpm2
+        --createek --create-ek-cert --create-platform-cert
+      args:
+        creates: "{{ arbiter_swtpm_state }}/tpm2-00.permall"
+      failed_when: false
+
+    - name: Render the swtpm unit
+      ansible.builtin.template:
+        src: swtpm-agent.service.j2
+        dest: /etc/systemd/system/swtpm-agent.service
+        mode: '0644'
+      notify: restart swtpm agent
+
+    - name: Enable and start swtpm
+      ansible.builtin.systemd:
+        name: swtpm-agent
+        state: started
+        enabled: true
+        daemon_reload: true
+
+- name: Create the keylime_agent drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/keylime_agent.service.d
+    state: directory
+    mode: '0755'
+
+- name: Render the TCTI drop-in
+  ansible.builtin.template:
+    src: tcti.conf.j2
+    dest: /etc/systemd/system/keylime_agent.service.d/tcti.conf
+    mode: '0644'
+  notify: restart keylime agent
+
+- name: Create the CV CA directory
+  ansible.builtin.file:
+    path: /var/lib/keylime/cv_ca
+    state: directory
+    mode: '0755'
+
+- name: Fetch the Keylime CV CA from the IdM node
+  ansible.builtin.get_url:
+    url: >-
+      https://{{ (arbiter_idp_type == 'local') | ternary(arbiter_hub_hostname, arbiter_idm_hostname) }}/keylime-ca.crt
+    dest: "{{ arbiter_keylime_cv_ca }}"
+    ca_cert: /etc/ipa/ca.crt
+    mode: '0640'
+    force: true
+  register: _arbiter_cv_ca
+  failed_when: false
+
+- name: Set CV CA ownership and mode
+  ansible.builtin.file:
+    path: "{{ arbiter_keylime_cv_ca }}"
+    owner: keylime
+    group: keylime
+    mode: '0640'
+  when: _arbiter_cv_ca.rc | default(1) == 0
+
+- name: Warn when the CV CA could not be fetched
+  ansible.builtin.debug:
+    msg: >-
+      Could not fetch the Keylime CV CA from
+      https://{{ (arbiter_idp_type == 'local') | ternary(arbiter_hub_hostname, arbiter_idm_hostname) }}/keylime-ca.crt
+  when: _arbiter_cv_ca.rc | default(1) != 0
+
+- name: Enable and start the Keylime agent
+  ansible.builtin.systemd:
+    name: keylime_agent
+    state: started
+    enabled: true
+    daemon_reload: true

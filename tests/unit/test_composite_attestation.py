@@ -1,5 +1,14 @@
-from server.backends.base import AttestationResult, compute_composite_verdict
-from server.models.db import AttestationVerdict
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from unittest.mock import MagicMock
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from server.backends.base import AttestationResult, BackendRegistry, compute_composite_verdict
+from server.main import create_app
+from server.models.db import AttestationVerdict, WorkloadState, WorkloadType, get_session
 
 
 def test_composite_all_pass():
@@ -54,18 +63,6 @@ def test_composite_error_treated_as_unavailable():
 
 
 # --- Integration test: UNAVAILABLE recovery from ATTESTING ---
-
-import uuid
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from unittest.mock import MagicMock
-
-import pytest
-from httpx import ASGITransport, AsyncClient
-
-from server.main import create_app
-from server.backends.base import BackendRegistry
-from server.models.db import Workload, WorkloadState, WorkloadType, get_session
 
 
 @dataclass

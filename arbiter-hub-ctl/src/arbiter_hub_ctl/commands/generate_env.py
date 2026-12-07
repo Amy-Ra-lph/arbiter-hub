@@ -27,5 +27,6 @@ def build_env(cfg: AppConfig, workload: dict) -> str:
 def write_env(cfg: AppConfig, workload: dict, output: str | None = None) -> Path:
     name = workload.get("display_name") or str(workload.get("id", "workload"))
     path = (Path(output) if output else Path(f"./{name}.env")).resolve()
+    path.touch(mode=0o600, exist_ok=True)
     path.write_text(build_env(cfg, workload))
     return path

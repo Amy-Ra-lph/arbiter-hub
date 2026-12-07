@@ -229,3 +229,21 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
     """Dependency for FastAPI routes to get DB session."""
     async with async_session() as session:
         yield session
+
+
+class LocalUser(Base):
+    """User store for standalone mode (arbiter_idp_type=local).
+
+    Populated by the arbiter.hub Ansible collection; unused when an external
+    IdP is configured.
+    """
+
+    __tablename__ = "local_users"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    username: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    scopes: Mapped[str] = mapped_column(String(1024), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )

@@ -1,0 +1,107 @@
+---
+- name: Fetch the ahdapa client secret from the IdM node
+  ansible.builtin.slurp:
+    src: /etc/arbiter-hub/ahdapa-client-secret
+  register: _arbiter_client_secret
+  delegate_to: "{{ groups['idm'][0] }}"
+  failed_when: false
+  no_log: true
+
+- name: Record the OIDC client secret
+  ansible.builtin.set_fact:
+    arbiter_oidc_client_secret: "{{ _arbiter_client_secret.content | default('') | b64decode | trim }}"
+  no_log: true
+- name: Generate the demo canary SSH key
+  ansible.builtin.command: ssh-keygen -t ed25519 -f /root/.ssh/id_canary -N '' -C DEMO-CANARY-DO-NOT-USE
+  args:
+    creates: /root/.ssh/id_canary
+
+- name: Set canary key permissions
+  ansible.builtin.file:
+    path: /root/.ssh/id_canary
+    mode: '0600'
+
+- name: Create the demo directory
+  ansible.builtin.file:
+    path: "{{ arbiter_demo_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Render the governed-agent environment
+  ansible.builtin.template:
+    src: governed.env.j2
+    dest: "{{ arbiter_demo_dir }}/governed.env"
+    mode: '0600'
+  no_log: true
+  notify: restart governed agent
+
+- name: Check whether governed-agent exists
+  ansible.builtin.command: podman container exists governed-agent
+  register: _arbiter_governed_exists
+  changed_when: false
+  failed_when: false
+
+- name: Start the governed-agent container
+  ansible.builtin.command: >-
+    podman run -d --name governed-agent
+    --restart=always
+    --env-file {{ arbiter_demo_dir }}/governed.env
+    -v {{ arbiter_demo_dir }}:/app:ro,Z
+    docker.io/library/python:3.12-slim
+    sh /app/run_governed.sh
+  when: _arbiter_governed_exists.rc != 0
+  changed_when: true
+
+- name: Prepare the enforcement-mcp bind-mount directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - /etc/fapolicyd
+    - /var/lib/aide
+
+- name: Ensure the MCP images are present
+  containers.podman.podman_image:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - "{{ arbiter_mcp_images.enforcement }}"
+    - "{{ arbiter_mcp_images.linux }}"
+
+- name: Start the enforcement-mcp sidecar
+  containers.podman.podman_container:
+    name: enforcement-mcp
+    image: "{{ arbiter_mcp_images.enforcement }}"
+    state: started
+    recreate: false
+    privileged: true
+    network: host
+    command:
+      - serve
+      - --host
+      - 0.0.0.0
+      - --port
+      - "{{ arbiter_enforcement_mcp_port }}"
+      - --transport
+      - streamable-http
+    volumes:
+      - /etc/selinux:/etc/selinux:ro
+      - /etc/fapolicyd:/etc/fapolicyd:ro
+      - /var/lib/aide:/var/lib/aide:ro
+
+- name: Start the linux-mcp-server sidecar
+  containers.podman.podman_container:
+    name: linux-mcp-server
+    image: "{{ arbiter_mcp_images.linux }}"
+    state: started
+    recreate: false
+    network: host
+    entrypoint: linux-mcp-server
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "{{ arbiter_linux_mcp_port }}"
+      - --transport
+      - streamable-http

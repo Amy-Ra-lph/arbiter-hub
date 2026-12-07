@@ -118,7 +118,7 @@ async def get_caller(request: Request) -> CallerIdentity:
         try:
             from server.auth.local import LOCAL_ISSUER
 
-            header = pyjwt.get_unverified_header(token)
+            _header = pyjwt.get_unverified_header(token)
             unverified = pyjwt.decode(token, options={"verify_signature": False})
             if unverified.get("iss") == LOCAL_ISSUER:
                 provider = _get_local_provider()

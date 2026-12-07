@@ -1,0 +1,6 @@
+---
+- name: Cluster health check
+  hosts: all
+  become: true
+  roles:
+    - role: arbiter.hub.health

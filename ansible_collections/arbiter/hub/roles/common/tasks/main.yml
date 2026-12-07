@@ -1,0 +1,20 @@
+---
+- name: Load config.env
+  ansible.builtin.include_tasks: config_env.yml
+
+- name: Validate configuration
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Enroll IPA client
+  ansible.builtin.include_tasks: ipa_client.yml
+  when:
+    - not (arbiter_skip_ipa_client | bool)
+    - arbiter_idp_type != 'local'
+
+- name: Create the local CA (standalone mode)
+  ansible.builtin.include_tasks: local_ca.yml
+  when: arbiter_idp_type == 'local'
+
+- name: Issue node certificates from the local CA (standalone mode)
+  ansible.builtin.include_tasks: local_certs.yml
+  when: arbiter_idp_type == 'local'

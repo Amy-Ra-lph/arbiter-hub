@@ -1,0 +1,35 @@
+---
+- name: Create the local CA directory
+  ansible.builtin.file:
+    path: "{{ arbiter_local_ca_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Check for the local CA key
+  ansible.builtin.stat:
+    path: "{{ arbiter_local_ca_dir }}/ca.key"
+  register: _arbiter_local_ca_key
+
+- name: Generate the local CA key and self-signed certificate
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1
+      -keyout {{ arbiter_local_ca_dir }}/ca.key
+      -out {{ arbiter_local_ca_dir }}/ca.crt
+      -days {{ arbiter_local_ca_validity_days }} -nodes
+      -subj "/CN={{ arbiter_local_ca_cn }}"
+  when: not _arbiter_local_ca_key.stat.exists
+  no_log: true
+  changed_when: true
+
+- name: Restrict the CA key
+  ansible.builtin.file:
+    path: "{{ arbiter_local_ca_dir }}/ca.key"
+    mode: '0600'
+  when: not ansible_check_mode
+
+- name: Publish the local CA certificate for nodes and browsers
+  ansible.builtin.file:
+    path: "{{ arbiter_local_ca_dir }}/ca.crt"
+    mode: '0644'
+  when: not ansible_check_mode

@@ -1,0 +1,4 @@
+---
+arbiter_api_port: 8400
+arbiter_idm_hostname: ""
+arbiter_eda_port: 5001

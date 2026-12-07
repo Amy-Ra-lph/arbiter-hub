@@ -1,0 +1,37 @@
+---
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Assert the Keylime agent and Falco are running
+  ansible.builtin.assert:
+    that:
+      - services['keylime_agent.service'].state | default('stopped') == 'running'
+      - services['falco-modern-bpf.service'].state | default('stopped') == 'running'
+    fail_msg: "Required agent services are not running"
+    quiet: true
+
+- name: Check the SPIRE agent when a join token is configured
+  ansible.builtin.command: spire-agent healthcheck -socketPath {{ arbiter_spire_socket_dir }}/public/api.sock
+  register: _arbiter_agent_spire
+  changed_when: false
+  failed_when: _arbiter_agent_spire.rc != 0
+  when: arbiter_spire_join_token | length > 0
+
+- name: Check the MCP sidecars
+  ansible.builtin.command:
+    argv:
+      - podman
+      - ps
+      - --format
+      - "{{ '{{ .Names }}' }}"
+  register: _arbiter_agent_containers
+  changed_when: false
+
+- name: Assert the MCP sidecars are running
+  ansible.builtin.assert:
+    that:
+      - "'enforcement-mcp' in _arbiter_agent_containers.stdout"
+      - "'linux-mcp-server' in _arbiter_agent_containers.stdout"
+    fail_msg: "MCP sidecars not running: {{ _arbiter_agent_containers.stdout }}"
+    quiet: true
+  when: not ansible_check_mode

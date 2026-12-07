@@ -107,7 +107,9 @@ def test_local_login_gets_operator_role_by_default():
     """Local login issues operator role, not admin, unless configured."""
     from server.auth.local import LocalAuthProvider
 
-    provider = LocalAuthProvider.from_password("test-password", signing_key="test-key-32chars-long-enough-ok")
+    provider = LocalAuthProvider.from_password(
+        "test-password", signing_key="test-key-32chars-long-enough-ok"
+    )
     token_data = provider.issue_token()
     identity = provider.validate_token(token_data["access_token"])
     assert "attestation-admin" not in identity.roles, (

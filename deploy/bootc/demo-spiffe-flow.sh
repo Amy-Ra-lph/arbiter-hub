@@ -9,7 +9,7 @@ set -euo pipefail
 
 HUB_API="${HUB_API_URL:-https://hub.arbiter.demo}"
 AHDAPA_URL="${AHDAPA_FEDERATION_URL:-https://idm.arbiter.demo/idp/federation/token}"
-CLIENT_ID="${AHDAPA_CLIENT_ID:-arbiter-hub}"
+CLIENT_ID="${AHDAPA_CLIENT_ID:-$(cat /etc/arbiter-hub/spiffe-client-id 2>/dev/null || echo arbiter-hub)}"
 SPIRE_SOCKET="/tmp/spire-agent/public/api.sock"
 
 echo "╔════════════════════════════════════════════════════════════╗"
@@ -29,30 +29,21 @@ echo ""
 
 # 2. Fetch X.509 SVID
 echo "▸ Step 2: Fetch X.509 SVID (mTLS identity)"
-X509_OUT=$(spire-agent api fetch x509 -socketPath "$SPIRE_SOCKET" -output json 2>/dev/null)
-SPIFFE_ID=$(echo "$X509_OUT" | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-svids = data.get('svids', [data] if isinstance(data, dict) else data)
-if svids:
-    print(svids[0].get('spiffe_id', 'unknown'))
-" 2>/dev/null)
+# No `-output json` in this CLI build; the X.509 chain is printed as PEM.
+X509_OUT=$(spire-agent api fetch x509 -socketPath "$SPIRE_SOCKET" 2>/dev/null)
+CERT_COUNT=$(printf '%s\n' "$X509_OUT" | grep -c 'BEGIN CERTIFICATE' || true)
+SPIFFE_ID=$(printf '%s\n' "$X509_OUT" | sed -n 's/.*SPIFFE ID: *//p' | head -1)
+[ -n "$SPIFFE_ID" ] || SPIFFE_ID="(shown below from the JWT SVID)"
 echo "  SPIFFE ID: $SPIFFE_ID"
-echo "  Certificate chain received (auto-rotated, ~1h TTL)"
+echo "  Certificate chain received (${CERT_COUNT:-0} certs, auto-rotated, ~1h TTL)"
 echo ""
 
 # 3. Fetch JWT SVID
 echo "▸ Step 3: Fetch JWT SVID for ahdapa audience"
 JWT_SVID=$(spire-agent api fetch jwt \
     -audience https://idm.arbiter.demo/idp \
-    -socketPath "$SPIRE_SOCKET" \
-    -output json 2>/dev/null | python3 -c "
-import sys, json
-data = json.load(sys.stdin)
-svids = data.get('svids', data if isinstance(data, list) else [data])
-if svids:
-    print(svids[0].get('svid', svids[0].get('token', '')))
-" 2>/dev/null)
+    -socketPath "$SPIRE_SOCKET" 2>/dev/null \
+    | awk '/^[[:space:]]*eyJ[A-Za-z0-9_-]*\./ {gsub(/[[:space:]]/, ""); print; exit}')
 
 # Decode and display JWT claims
 python3 -c "

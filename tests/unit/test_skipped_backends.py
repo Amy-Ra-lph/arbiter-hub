@@ -12,7 +12,6 @@ from server.backends.base import AttestationResult, BackendRegistry, compute_com
 from server.main import create_app
 from server.models.db import (
     AttestationVerdict,
-    Workload,
     WorkloadState,
     WorkloadType,
     get_session,

@@ -1,0 +1,58 @@
+---
+- name: Pre-upgrade health check
+  hosts: all
+  become: true
+  roles:
+    - role: arbiter.hub.health
+  tags: [health]
+
+- name: Back up the database
+  hosts: hub
+  become: true
+  tasks:
+    - name: Run the backup task file
+      ansible.builtin.include_role:
+        name: arbiter.hub.migrate
+        tasks_from: backup_db.yml
+  tags: [backup]
+
+- name: Upgrade the Hub containers
+  hosts: hub
+  become: true
+  tasks:
+    - name: Pull the new container images
+      containers.podman.podman_image:
+        name: "{{ item }}"
+        state: present
+        force: "{{ arbiter_force_pull | default(true) }}"
+      loop: "{{ arbiter_container_images }}"
+
+    - name: Stop the API, MCP and UI containers
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+      loop:
+        - arbiter-hub-api
+        - arbiter-hub-mcp
+        - arbiter-hub-ui
+
+    - name: Apply database migrations
+      ansible.builtin.include_role:
+        name: arbiter.hub.migrate
+
+    - name: Start the API, MCP and UI containers
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+      loop:
+        - arbiter-hub-api
+        - arbiter-hub-mcp
+        - arbiter-hub-ui
+  tags: [hub]
+
+- name: Post-upgrade health check
+  hosts: all
+  become: true
+  roles:
+    - role: arbiter.hub.health
+  tags: [health]

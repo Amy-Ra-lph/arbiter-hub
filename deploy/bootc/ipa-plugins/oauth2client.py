@@ -254,7 +254,7 @@ def _hash_secret(plaintext):
     # passwords — offline brute-force must be computationally expensive.
     salt = os.urandom(16)
     dk = hashlib.pbkdf2_hmac("sha256", plaintext.encode("utf-8"), salt, iterations=600000)
-    return "%s$%s" % (salt.hex(), dk.hex())
+    return f"{salt.hex()}${dk.hex()}"
 
 
 @register()
@@ -349,10 +349,10 @@ class oauth2client_generate_secret(Command):
 
         return dict(
             summary=(
-                'Generated new secret for OAuth2 client "%s".\n'
-                "Client secret: %s\n"
+                f'Generated new secret for OAuth2 client "{cn}".\n'
+                f"Client secret: {plaintext}\n"
                 "IMPORTANT: Copy this secret now. It will not be "
-                "shown again." % (cn, plaintext)
+                "shown again."
             ),
             result=result,
             value=cn,

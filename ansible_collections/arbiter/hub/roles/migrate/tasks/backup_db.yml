@@ -1,0 +1,26 @@
+---
+- name: Create the backup directory
+  ansible.builtin.file:
+    path: "{{ arbiter_backup_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Dump the database
+  ansible.builtin.command:
+    cmd: >-
+      podman exec {{ arbiter_db_container }}
+      pg_dump -U {{ arbiter_db_user }} {{ arbiter_db_name }}
+  register: _arbiter_pg_dump
+  changed_when: false
+  no_log: true
+
+- name: Write the backup file
+  ansible.builtin.copy:
+    content: "{{ _arbiter_pg_dump.stdout }}"
+    dest: "{{ arbiter_backup_dir }}/arbiter-{{ ansible_date_time.iso8601_basic_short }}.sql"
+    mode: '0600'
+  no_log: true
+
+- name: Record the backup path
+  ansible.builtin.debug:
+    msg: "Database backup written to {{ arbiter_backup_dir }}/arbiter-{{ ansible_date_time.iso8601_basic_short }}.sql"

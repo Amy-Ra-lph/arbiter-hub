@@ -1,0 +1,29 @@
+---
+- name: Check whether this host is already an IPA client
+  ansible.builtin.stat:
+    path: /etc/ipa/default.conf
+  register: _arbiter_ipa_enrolled
+
+- name: Enroll IPA client
+  ansible.builtin.command:
+    cmd: >-
+      ipa-client-install
+      --domain={{ arbiter_ipa_domain }}
+      --server={{ arbiter_idm_hostname }}
+      --hostname={{ arbiter_node_hostname }}
+      --principal=admin
+      --password={{ arbiter_ipa_admin_password }}
+      --mkhomedir
+      --no-ntp
+      --unattended
+    stdin: "{{ arbiter_ipa_admin_password }}"
+  when: not _arbiter_ipa_enrolled.stat.exists
+  no_log: true
+  changed_when: true
+
+- name: Verify IPA client enrollment
+  ansible.builtin.command: kinit -k -t /etc/krb5.keytab "host/{{ arbiter_node_hostname }}"
+  register: _arbiter_kinit_check
+  changed_when: false
+  failed_when: _arbiter_kinit_check.rc != 0
+  no_log: true

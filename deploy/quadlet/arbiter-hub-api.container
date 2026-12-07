@@ -10,7 +10,7 @@ StartLimitIntervalSec=0
 Image=quay.io/rhel-security/arbiter-hub-api:latest
 ContainerName=arbiter-hub-api
 Network=arbiter-hub.network
-PublishPort=8400:8400
+PublishPort=127.0.0.1:8400:8400
 Volume=arbiter-hub-certs.volume:/etc/arbiter/certs:ro,Z
 Volume=arbiter-hub-keylime.volume:/etc/arbiter/keylime:ro,Z
 Secret=arbiter-hub-db-password,type=mount,target=arbiter_db_password

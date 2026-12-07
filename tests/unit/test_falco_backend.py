@@ -1,19 +1,14 @@
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
 from server.backends.base import AttestationBackend
 from server.backends.falco import FalcoBackend
 from server.models.db import (
-    AttestationRecord,
     AttestationVerdict,
-    BackendType,
-    Workload,
-    WorkloadState,
-    WorkloadType,
 )
 
 

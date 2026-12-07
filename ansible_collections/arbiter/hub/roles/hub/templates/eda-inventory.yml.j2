@@ -1,0 +1,15 @@
+---
+all:
+  vars:
+    arbiter_api_url: http://localhost:{{ arbiter_api_port }}
+    arbiter_webhook_secret: {{ arbiter_webhook_secret }}
+    arbiter_service_password: {{ arbiter_service_password }}
+  children:
+    server:
+      hosts:
+        {{ arbiter_hub_hostname }}:
+          ansible_connection: local
+    client:
+      hosts:
+        {{ arbiter_agent_hostname }}:
+          ansible_host: {{ arbiter_agent_ip | default('127.0.0.1') }}

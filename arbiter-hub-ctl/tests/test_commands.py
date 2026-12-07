@@ -1,10 +1,9 @@
 import json
 
 import pytest
-from click.testing import CliRunner
-
 from arbiter_hub_ctl import cli
 from arbiter_hub_ctl.client import HubAPIError
+from click.testing import CliRunner
 
 CONFIG_TEMPLATE = """
 [hub]
@@ -50,7 +49,10 @@ def workload(workload_id="11111111-1111-1111-1111-111111111111", **overrides):
 
 
 class FakeClient:
-    def __init__(self, health=None, backends=None, workloads=None, enroll_result=None, revoke_result=None):
+    def __init__(
+        self, health=None, backends=None, workloads=None,
+        enroll_result=None, revoke_result=None,
+    ):
         self.health_data = health or {
             "status": "ok",
             "service": "arbiter-hub",
@@ -243,7 +245,11 @@ def test_enroll_reports_existing_workload_without_failure(tmp_path, monkeypatch)
 def test_revoke_aborts_without_confirmation(tmp_path, fake_client):
     result = CliRunner().invoke(
         cli.main,
-        ["workload", "revoke", "--id", "abc", "--justification", "done", "--config", str(make_config(tmp_path))],
+        [
+            "workload", "revoke", "--id", "abc",
+            "--justification", "done",
+            "--config", str(make_config(tmp_path)),
+        ],
         input="n\n",
     )
 
@@ -267,7 +273,10 @@ def test_revoke_with_yes_skips_prompt(tmp_path, fake_client):
 def test_generate_env_writes_required_variables(tmp_path, fake_client, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
-    result = invoke(["workload", "generate-env", "--id", "11111111-1111-1111-1111-111111111111"], make_config(tmp_path))
+    result = invoke(
+        ["workload", "generate-env", "--id", "11111111-1111-1111-1111-111111111111"],
+        make_config(tmp_path),
+    )
 
     assert result.exit_code == 0
     env_file = tmp_path / "governed-agent.env"
@@ -350,7 +359,10 @@ def test_enroll_with_idm_config_creates_ipa_service(tmp_path, fake_client, monke
     monkeypatch.setattr(cli, "IPAClient", FakeIPAProvider)
     monkeypatch.setenv("ARBITER_IDM_ADMIN_PASSWORD", "Secret123!")
 
-    result = invoke(["workload", "enroll", "--name", "compliance-scanner"], make_idm_config(tmp_path))
+    result = invoke(
+        ["workload", "enroll", "--name", "compliance-scanner"],
+        make_idm_config(tmp_path),
+    )
 
     assert result.exit_code == 0
     assert "IPA: service/compliance-scanner@ARBITER.DEMO (created)" in result.output

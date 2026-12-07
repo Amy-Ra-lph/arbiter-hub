@@ -7,6 +7,7 @@ Authenticates, attests, uses MCP tools within sandbox boundaries.
 import argparse
 import asyncio
 import json
+import os
 import time
 from uuid import uuid4
 
@@ -21,7 +22,13 @@ def log_event(action: str, **kwargs):
 
 class GovernedAgent:
     def __init__(
-        self, hub_url: str, idp_url: str, client_id: str, client_secret: str, target_host: str
+        self,
+        hub_url: str,
+        idp_url: str,
+        client_id: str,
+        client_secret: str,
+        target_host: str,
+        principal: str = "",
     ):
         self.hub_url = hub_url.rstrip("/")
         self.idp_url = idp_url.rstrip("/")
@@ -30,7 +37,14 @@ class GovernedAgent:
         self.target_host = target_host
         self.token = ""
         self.workload_id = ""
-        self.principal = f"agent/governed-{uuid4().hex[:8]}@ARBITER.DEMO"
+        self._mcp_session = ""
+        # A pinned principal keeps one stable workload row across container
+        # restarts; the random fallback is only for throwaway runs.
+        self.principal = (
+            principal
+            or os.environ.get("AGENT_PRINCIPAL", "")
+            or f"agent/governed-{uuid4().hex[:8]}@ARBITER.DEMO"
+        )
 
     async def authenticate(self, client: httpx.AsyncClient) -> str:
         log_event("authenticate", idp=self.idp_url)
@@ -44,7 +58,7 @@ class GovernedAgent:
                 "grant_type": "client_credentials",
                 "client_id": self.client_id,
                 "client_secret": self.client_secret,
-                "scope": "openid profile attestation-agent",
+                "scope": "openid profile attestation-admin",
             },
         )
         resp.raise_for_status()
@@ -116,17 +130,76 @@ class GovernedAgent:
         log_event("kbs_released", resource=resource)
         return resp.json()
 
+    async def _mcp_rpc(self, client: httpx.AsyncClient, mcp_url: str, payload: dict) -> dict:
+        """One JSON-RPC call against the MCP streamable-HTTP endpoint."""
+        headers = {"Accept": "application/json, text/event-stream"}
+        # The MCP server forwards this token to the Hub API for per-caller RBAC.
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        if self._mcp_session:
+            headers["Mcp-Session-Id"] = self._mcp_session
+        resp = await client.post(mcp_url, json=payload, headers=headers)
+        resp.raise_for_status()
+        sid = resp.headers.get("mcp-session-id")
+        if sid:
+            self._mcp_session = sid
+        if "id" not in payload:  # notification, no response body
+            return {}
+        body = resp.text or ""
+        for line in body.splitlines():
+            if line.startswith("data:"):
+                return json.loads(line[5:].strip())
+        return resp.json()
+
+    async def _ensure_mcp_session(self, client: httpx.AsyncClient, mcp_url: str) -> None:
+        """Initialize a streamable-HTTP MCP session if we do not have one."""
+        if self._mcp_session:
+            return
+        await self._mcp_rpc(client, mcp_url, {
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "governed-agent", "version": "0.1"},
+            },
+        })
+        await self._mcp_rpc(client, mcp_url, {
+            "jsonrpc": "2.0", "method": "notifications/initialized",
+        })
+
     async def call_mcp_tool(
         self, client: httpx.AsyncClient, mcp_url: str, tool: str, args: dict
     ) -> dict:
         log_event("mcp_call", tool=tool, args=args)
-        resp = await client.post(f"{mcp_url}/tools/call", json={"name": tool, "arguments": args})
-        if resp.status_code != 200:
-            log_event("mcp_error", tool=tool, status=resp.status_code, body=resp.text[:200])
-            return {"error": resp.text[:200]}
-        result = resp.json()
-        log_event("mcp_result", tool=tool, content_len=len(str(result)))
-        return result
+        payload = {
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": tool, "arguments": args},
+        }
+        try:
+            await self._ensure_mcp_session(client, mcp_url)
+            try:
+                result = await self._mcp_rpc(client, mcp_url, payload)
+            except httpx.HTTPStatusError as e:
+                # The MCP server drops sessions on restart, so a cached
+                # Mcp-Session-Id can outlive it and every call then 404s
+                # ("Session not found"). Discard the stale id, re-initialize
+                # once, and retry the call.
+                if e.response.status_code not in (400, 404):
+                    raise
+                log_event(
+                    "mcp_session_reset",
+                    tool=tool,
+                    status=e.response.status_code,
+                    detail=e.response.text[:120],
+                )
+                self._mcp_session = ""
+                await self._ensure_mcp_session(client, mcp_url)
+                result = await self._mcp_rpc(client, mcp_url, payload)
+            log_event("mcp_result", tool=tool, content_len=len(str(result)))
+            return result
+        except Exception as e:  # noqa: BLE001 - demo diagnostics must not kill the cycle
+            log_event("mcp_error", tool=tool, error=str(e)[:200])
+            return {"error": str(e)[:200]}
 
     async def run_diagnostic_cycle(self):
         log_event("cycle_start", target=self.target_host)
@@ -141,11 +214,20 @@ class GovernedAgent:
             else:
                 log_event("proceeding_without_secret")
 
-            mcp_url = f"http://{self.target_host}:8402"
-            await self.call_mcp_tool(client, mcp_url, "systemctl_status", {"unit": "sshd"})
-            await self.call_mcp_tool(client, mcp_url, "ps_aux", {})
-            await self.call_mcp_tool(client, mcp_url, "df_usage", {})
-            await self.call_mcp_tool(client, mcp_url, "selinux_status", {})
+            # MCP is served by the Hub (streamable HTTP), not on the target host.
+            mcp_url = os.environ.get("MCP_URL") or f"{self.hub_url.rstrip('/')}/mcp"
+            # Tools exposed by the assessment-fixed MCP server (the older
+            # systemctl_status/ps_aux/df_usage/selinux_status names are gone).
+            await self.call_mcp_tool(client, mcp_url, "backend_health", {})
+            await self.call_mcp_tool(
+                client, mcp_url, "check_compliance", {"workload_id": self.workload_id}
+            )
+            await self.call_mcp_tool(
+                client, mcp_url, "list_workloads_by_state", {"state": "healthy"}
+            )
+            # Audit rows are written with system actors (attestation_result,
+            # reattest_scheduler), so filtering by our IPA principal is empty.
+            await self.call_mcp_tool(client, mcp_url, "query_audit_log", {})
 
             log_event("cycle_complete", attestation_verdict=attestation.get("verdict", "unknown"))
 
@@ -166,6 +248,11 @@ def main():
     parser.add_argument(
         "--loop", type=int, default=0, help="Loop interval in seconds (0=single run)"
     )
+    parser.add_argument(
+        "--principal",
+        default="",
+        help="Pinned IPA principal for the workload (env AGENT_PRINCIPAL also works)",
+    )
     args = parser.parse_args()
 
     agent = GovernedAgent(
@@ -174,6 +261,7 @@ def main():
         client_id=args.client_id,
         client_secret=args.client_secret,
         target_host=args.target_host,
+        principal=args.principal,
     )
 
     if args.loop > 0:

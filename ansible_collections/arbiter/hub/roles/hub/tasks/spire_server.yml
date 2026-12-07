@@ -1,0 +1,143 @@
+---
+- name: Enable and start the SPIRE server
+  ansible.builtin.systemd:
+    name: spire-server
+    state: started
+    enabled: true
+  failed_when: false
+
+- name: Wait for the SPIRE server healthcheck
+  ansible.builtin.command: spire-server healthcheck -socketPath {{ arbiter_spire_socket }}
+  register: _arbiter_spire_health
+  until: _arbiter_spire_health.rc == 0
+  retries: 60
+  delay: 2
+  changed_when: false
+  failed_when: false
+
+- name: Configure SPIRE trust material and federation when healthy
+  when: _arbiter_spire_health.rc == 0
+  block:
+    - name: Create SPIRE export directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - /etc/arbiter/spire
+        - /var/www/spire
+        - /var/www/spire/.well-known
+
+    - name: Export the SPIRE trust bundle
+      ansible.builtin.shell: |
+        set -euo pipefail
+        spire-server bundle show -socketPath {{ arbiter_spire_socket }} > /tmp/spire-bundle.crt.new
+        if cmp -s /tmp/spire-bundle.crt.new /etc/arbiter/spire/bundle.crt 2>/dev/null; then
+          rm -f /tmp/spire-bundle.crt.new
+          exit 100
+        fi
+        mv /tmp/spire-bundle.crt.new /etc/arbiter/spire/bundle.crt
+      register: _arbiter_bundle_export
+      changed_when: _arbiter_bundle_export.rc == 0
+      failed_when: _arbiter_bundle_export.rc not in [0, 100]
+      notify: reload nginx
+
+    - name: Publish the bundle for agent HTTPS bootstrap
+      ansible.builtin.copy:
+        src: /etc/arbiter/spire/bundle.crt
+        dest: /var/www/spire/spire-bundle.crt
+        mode: '0644'
+        remote_src: true
+
+    - name: Export the JSON bundle
+      ansible.builtin.shell: |
+        set -euo pipefail
+        spire-server bundle show -socketPath {{ arbiter_spire_socket }} -output json > /tmp/spire-bundle.json.new
+        if cmp -s /tmp/spire-bundle.json.new /etc/arbiter/spire/bundle.json 2>/dev/null; then
+          rm -f /tmp/spire-bundle.json.new
+          exit 100
+        fi
+        mv /tmp/spire-bundle.json.new /etc/arbiter/spire/bundle.json
+      register: _arbiter_json_export
+      changed_when: _arbiter_json_export.rc == 0
+      failed_when: _arbiter_json_export.rc not in [0, 100]
+
+    - name: Generate the JWKS from the SPKI keys
+      ansible.builtin.script:
+        cmd: spki_to_jwks.py /etc/arbiter/spire/bundle.json /var/www/spire/.well-known/spire-jwks.json
+      register: _arbiter_jwks
+      changed_when: _arbiter_jwks.rc == 0
+      failed_when: false
+      when: _arbiter_json_export.rc | default(100) == 0
+      notify: reload nginx
+
+    - name: Keep a copy of the JWKS under /etc
+      ansible.builtin.copy:
+        src: /var/www/spire/.well-known/spire-jwks.json
+        dest: /etc/arbiter/spire/jwks.json
+        mode: '0644'
+        remote_src: true
+      failed_when: false
+
+    - name: Label /var/www/spire for httpd (persistent fcontext)
+      community.general.sefcontext:
+        target: '/var/www/spire(/.*)?'
+        setype: httpd_sys_content_t
+        state: present
+      notify: restorecon spire
+
+    - name: Apply the SELinux labels now
+      ansible.builtin.command: restorecon -R /var/www/spire
+      changed_when: false
+      failed_when: false
+
+    - name: Register SPIRE workload entries
+      ansible.builtin.command:
+        cmd: >-
+          spire-server entry create -socketPath {{ arbiter_spire_socket }}
+          -spiffeID {{ item }}
+          -parentID {{ arbiter_spire_agent_parent }}
+          -selector unix:user:root
+      loop: "{{ arbiter_spire_workloads }}"
+      register: _arbiter_spire_entries
+      changed_when: _arbiter_spire_entries.rc == 0
+      failed_when: false
+
+    - name: Log in to the ahdapa admin API
+      ansible.builtin.uri:
+        url: "https://{{ arbiter_idm_hostname }}/idp/api/auth/login"
+        method: POST
+        body_format: json
+        body:
+          username: admin
+          password: "{{ arbiter_ipa_admin_password }}"
+        validate_certs: false
+        status_code: [200, 201]
+      register: _arbiter_ahdapa_login
+      failed_when: false
+      no_log: true
+
+    - name: Create the ahdapa SPIFFE federation policy
+      ansible.builtin.uri:
+        url: "https://{{ arbiter_idm_hostname }}/idp/api/admin/federation/policies"
+        method: POST
+        body_format: json
+        headers:
+          Cookie: "{{ _arbiter_ahdapa_login.cookies | default({}) | dict2items | map('join', '=') | join('; ') }}"
+        body:
+          name: spire-arbiter-demo
+          issuer: "spiffe://{{ arbiter_spire_trust_domain }}"
+          jwks_uri: "https://{{ arbiter_hub_hostname }}/.well-known/spire-jwks.json"
+          subject_mapping: spiffe_to_ipa
+          trust_domain: "{{ arbiter_spire_trust_domain }}"
+          enabled: true
+        validate_certs: false
+        status_code: [200, 201, 409]
+      when: _arbiter_ahdapa_login.status | default(0) in [200, 201]
+      failed_when: false
+      no_log: true
+
+- name: Warn when the SPIRE server is not healthy
+  ansible.builtin.debug:
+    msg: "SPIRE server not healthy — workload registration skipped"
+  when: _arbiter_spire_health.rc != 0

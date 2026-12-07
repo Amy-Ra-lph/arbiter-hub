@@ -1,0 +1,11 @@
+[Unit]
+After=swtpm-agent.service
+Wants=swtpm-agent.service
+
+[Service]
+# swtpm does not auto-initialize on this build. Flush leaked transient objects
+# (0x902 is TPM_RC_OBJECT_MEMORY after crash loops) and issue Startup.
+ExecStartPre=-/usr/bin/tpm2_flushcontext -t -T swtpm:host=127.0.0.1,port=2321
+ExecStartPre=-/usr/bin/tpm2_startup -c -T swtpm:host=127.0.0.1,port=2321
+Environment="TCTI=swtpm:host=127.0.0.1,port=2321"
+Environment="TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321"

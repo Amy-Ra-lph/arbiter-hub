@@ -3,7 +3,6 @@ import json
 
 import httpx
 import pytest
-
 from arbiter_hub_ctl.client import HubAPIError, HubClient
 
 HUB = "https://hub.example.test"
@@ -135,7 +134,12 @@ def test_list_workloads_sends_filters(httpx_mock):
 def test_list_workloads_paginates_until_total(httpx_mock):
     httpx_mock.add_response(
         url=httpx.URL(f"{HUB}/workloads", params={"count": "2"}),
-        json={"items": [workload_payload("1"), workload_payload("2")], "total": 3, "start_index": 1, "count": 2},
+        json={
+            "items": [workload_payload("1"), workload_payload("2")],
+            "total": 3,
+            "start_index": 1,
+            "count": 2,
+        },
     )
     httpx_mock.add_response(
         url=httpx.URL(f"{HUB}/workloads", params={"count": "2", "startIndex": "3"}),
@@ -222,7 +226,12 @@ def test_existing_workload_response_is_passed_through(httpx_mock):
 
     async def scenario():
         try:
-            return await client.enroll(principal="p", display_name="n", workload_type="agentic", backend_types=["falco"])
+            return await client.enroll(
+                principal="p",
+                display_name="n",
+                workload_type="agentic",
+                backend_types=["falco"],
+            )
         finally:
             await http.aclose()
 

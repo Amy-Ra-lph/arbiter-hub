@@ -5,7 +5,9 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/sbin/swtpm-setup-arbiter
+# Path must match what the bootc images install (was swtpm-setup-arbiter, which
+# never existed — the unit failed 203/EXEC).
+ExecStart=/usr/local/sbin/arbiter-swtpm-setup
 Restart=on-failure
 RestartSec=5
 

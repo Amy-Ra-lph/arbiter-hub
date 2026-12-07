@@ -1,0 +1,6 @@
+---
+- name: Apply schema migrations
+  hosts: hub
+  become: true
+  roles:
+    - role: arbiter.hub.migrate
