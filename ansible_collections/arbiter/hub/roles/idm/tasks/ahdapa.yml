@@ -153,12 +153,7 @@
     - ahdapa.socket
     - ahdapa
   failed_when: false
-
-- name: Reload httpd for the /idp/ proxy
-  ansible.builtin.systemd:
-    name: httpd
-    state: reloaded
-  failed_when: false
+  notify: reload httpd
 
 # ── CORS + OPTIONS preflight for browser OIDC ─────────────────────────────
 - name: Deploy the idp CORS config
@@ -174,14 +169,23 @@
       </Location>
   notify: reload httpd
 
-- name: Add OPTIONS preflight handling to the idp proxy
+- name: Clean stale OPTIONS rewrite lines from ipa-idp-proxy.conf
   ansible.builtin.lineinfile:
     path: /etc/httpd/conf.d/ipa-idp-proxy.conf
-    insertafter: 'Require all granted'
-    line: |-
+    regexp: '^\s*(RewriteEngine On|RewriteCond %\{REQUEST_METHOD\} =OPTIONS|RewriteRule \.\* - \[R=204,L\])$'
+    state: absent
+  notify: reload httpd
+
+- name: Deploy OPTIONS preflight config for the idp proxy
+  ansible.builtin.copy:
+    dest: /etc/httpd/conf.d/ipa-idp-preflight.conf
+    mode: '0644'
+    content: |
+      <Location /idp>
           RewriteEngine On
           RewriteCond %{REQUEST_METHOD} =OPTIONS
           RewriteRule .* - [R=204,L]
+      </Location>
   notify: reload httpd
 
 - name: Register an additional OAuth2 client from config.env

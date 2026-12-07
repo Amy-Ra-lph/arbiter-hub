@@ -30,10 +30,14 @@
       -k {{ arbiter_spnego_keytab }}
     creates: "{{ arbiter_spnego_keytab }}"
   register: _arbiter_getkeytab
-  changed_when: _arbiter_getkeytab.rc == 0
   failed_when: false
   when: _arbiter_kinit.rc == 0
   no_log: true
+
+- name: Check if the keytab exists
+  ansible.builtin.stat:
+    path: "{{ arbiter_spnego_keytab }}"
+  register: _arbiter_keytab_stat
 
 - name: Set keytab permissions
   ansible.builtin.file:
@@ -41,12 +45,12 @@
     owner: root
     group: root
     mode: '0640'
-  when: _arbiter_getkeytab.rc | default(1) == 0
+  when: _arbiter_keytab_stat.stat.exists
 
-- name: Mark SPNEGO available when the keytab is non-empty
+- name: Mark SPNEGO available when the keytab exists
   ansible.builtin.set_fact:
     arbiter_spnego_available: true
-  when: _arbiter_getkeytab.rc | default(1) == 0
+  when: _arbiter_keytab_stat.stat.exists
 
 - name: Warn when SPNEGO is unavailable
   ansible.builtin.debug:

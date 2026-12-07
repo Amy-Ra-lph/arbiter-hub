@@ -14,6 +14,7 @@ Environment=SSL_CERT_FILE={{ arbiter_combined_ca_path }}
 Volume={{ arbiter_combined_ca_path }}:{{ arbiter_combined_ca_path }}:ro,Z
 Environment=ARBITER_LOCAL_ADMIN_ENABLED=true
 Environment=ARBITER_LOCAL_ADMIN_PASSWORD={{ arbiter_service_password }}
+Environment=ARBITER_LOCAL_SIGNING_KEY={{ _arbiter_local_jwt_secret }}
 {% endif %}
 {% if arbiter_spnego_available | default(false) and arbiter_idp_type != 'local' %}
 Environment=ARBITER_SPNEGO_ENABLED=true

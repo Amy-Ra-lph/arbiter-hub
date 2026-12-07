@@ -31,6 +31,34 @@
     state: directory
     mode: '0755'
 
+- name: Ensure /etc/arbiter-hub exists
+  ansible.builtin.file:
+    path: /etc/arbiter-hub
+    state: directory
+    mode: '0755'
+
+- name: Read an existing local JWT secret (for local-admin in OIDC mode)
+  ansible.builtin.slurp:
+    src: /etc/arbiter-hub/local-jwt-secret
+  register: _arbiter_existing_jwt_secret
+  failed_when: false
+  no_log: true
+
+- name: Settle the local JWT secret for local-admin signing
+  ansible.builtin.set_fact:
+    _arbiter_local_jwt_secret: >-
+      {{ arbiter_local_jwt_secret | default('', true)
+         or (_arbiter_existing_jwt_secret.content | default('') | b64decode | trim)
+         or lookup('ansible.builtin.password', '/dev/null', length=48) }}
+  no_log: true
+
+- name: Persist the local JWT secret
+  ansible.builtin.copy:
+    dest: /etc/arbiter-hub/local-jwt-secret
+    content: "{{ _arbiter_local_jwt_secret }}"
+    mode: '0600'
+  no_log: true
+
 - name: Render the service-auth drop-in (OIDC + SPNEGO + local admin)
   ansible.builtin.template:
     src: service-auth.conf.j2
