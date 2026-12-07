@@ -168,10 +168,11 @@
       ansible.builtin.uri:
         url: "https://{{ _arbiter_registrar_host }}:8891/v2.1/agents/"
         validate_certs: false
-        client_cert: "{{ arbiter_keylime_cv_ca | dirname }}/client-cert.crt"
-        client_key: "{{ arbiter_keylime_cv_ca | dirname }}/client-private.pem"
-        ca_path: "{{ arbiter_keylime_cv_ca }}"
+        client_cert: /var/lib/keylime/cv_ca/client-cert.crt
+        client_key: /var/lib/keylime/cv_ca/client-private.pem
+        ca_path: /var/lib/keylime/cv_ca/cacert.crt
         status_code: [200]
+      delegate_to: "{{ _arbiter_registrar_host }}"
       register: _arbiter_keylime_agents
       failed_when: false
       retries: 5
