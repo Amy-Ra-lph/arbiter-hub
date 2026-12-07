@@ -90,8 +90,8 @@ class MeasuredBootBackend:
                 data = resp.json()
                 results = data.get("results", {})
 
-                mb_refstate_raw = results.get("mb_refstate", "")
-                mb_policy_raw = results.get("mb_policy", "")
+                _mb_refstate_raw = results.get("mb_refstate", "")
+                _mb_policy_raw = results.get("mb_policy", "")
 
                 pcr_values = self._extract_pcr_values(results)
                 actual_pcr11 = pcr_values.get(str(PCR_INDEX_UKI), {})

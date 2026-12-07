@@ -9,11 +9,10 @@ dependencies = [
     "rich>=13.0",
 ]
 
-[project.optional-dependencies.cluster]
-ansible-runner = ">=2.4"
-
-
 [project.optional-dependencies]
+cluster = [
+    "ansible-runner>=2.4",
+]
 test = [
     "pytest>=8.0",
     "pytest-httpx>=0.30",

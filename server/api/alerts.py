@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from server.api.webhooks import dispatch_webhooks
 from server.auth.dependencies import get_caller
 from server.config import settings
-from server.ratelimit import limiter
 from server.models.db import (
     AttestationRecord,
     AttestationVerdict,
@@ -18,6 +17,7 @@ from server.models.db import (
     WorkloadState,
     get_session,
 )
+from server.ratelimit import limiter
 from server.state.machine import InvalidTransitionError, transition
 
 log = logging.getLogger(__name__)
@@ -48,7 +48,7 @@ async def _handle_falco_alert(alert: dict, session: AsyncSession) -> dict:
     if not _CONTAINER_ID_RE.match(container_id):
         raise HTTPException(
             status_code=400,
-            detail=f"invalid container.id: must be 12-64 hex characters",
+            detail="invalid container.id: must be 12-64 hex characters",
         )
 
     # Falco sends 12-char short container IDs; metadata stores full 64-char IDs.

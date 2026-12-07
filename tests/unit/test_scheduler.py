@@ -30,14 +30,18 @@ async def test_scheduler_acquires_advisory_lock():
     mock_session.__aenter__ = AsyncMock(return_value=mock_session)
     mock_session.__aexit__ = AsyncMock(return_value=False)
 
-    call_count = 0
-
     async def mock_async_session():
         return mock_session
 
     with patch("server.state.scheduler.async_session", return_value=mock_session):
-        with patch.object(s, "_proactive_reattest", new_callable=AsyncMock, return_value=0):
-            with patch("server.state.scheduler.check_stale_workloads", new_callable=AsyncMock, return_value=[]):
+        with patch.object(
+            s, "_proactive_reattest", new_callable=AsyncMock, return_value=0
+        ):
+            with patch(
+                "server.state.scheduler.check_stale_workloads",
+                new_callable=AsyncMock,
+                return_value=[],
+            ):
                 # Run one iteration by calling _run_once
                 await s._run_once()
 

@@ -425,7 +425,7 @@ class oauth2token_introspect(Command):
         if active:
             username = introspection.get("username", "unknown")
             scope = introspection.get("scope", "")
-            summary = "Token is ACTIVE (user=%s, scope=%s)" % (username, scope)
+            summary = f"Token is ACTIVE (user={username}, scope={scope})"
         else:
             summary = "Token is INACTIVE or expired"
 

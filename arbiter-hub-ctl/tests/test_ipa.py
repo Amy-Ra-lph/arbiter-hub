@@ -3,7 +3,6 @@ import json
 
 import httpx
 import pytest
-
 from arbiter_hub_ctl.config import ConfigError, load_config
 from arbiter_hub_ctl.providers.ipa import IPAClient, IPAError
 
@@ -204,7 +203,11 @@ def test_config_without_idm(tmp_path):
 
 def test_config_idm_defaults(tmp_path):
     cfg = load_config(
-        write(tmp_path, BASE + '\n[idm]\nurl = "https://idm.example.test"\nrealm = "EXAMPLE.TEST"\n'),
+        write(
+            tmp_path,
+            BASE + '\n[idm]\nurl = "https://idm.example.test"'
+            '\nrealm = "EXAMPLE.TEST"\n',
+        ),
         env={},
     )
 
@@ -222,7 +225,11 @@ def test_config_idm_requires_url_and_realm(tmp_path):
 
 
 def test_config_idm_rejects_unknown_auth_method(tmp_path):
-    text = BASE + '\n[idm]\nurl = "https://idm.example.test"\nrealm = "X.TEST"\nauth_method = "magic"\n'
+    text = (
+        BASE
+        + '\n[idm]\nurl = "https://idm.example.test"'
+        '\nrealm = "X.TEST"\nauth_method = "magic"\n'
+    )
     with pytest.raises(ConfigError) as excinfo:
         load_config(write(tmp_path, text), env={})
 

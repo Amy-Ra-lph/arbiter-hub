@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 ENV_VAR = "ARBITER_HUB_CONFIG"
 USER_PATH = "~/.config/arbiter-hub/config.toml"
@@ -66,7 +67,11 @@ def _candidate_paths(explicit: Path | None, env: Mapping[str, str]) -> list[Path
     if env_path:
         candidates.append(Path(env_path))
     home = env.get("HOME")
-    candidates.append(Path(home).expanduser() / ".config" / "arbiter-hub" / "config.toml" if home else Path(USER_PATH).expanduser())
+    candidates.append(
+        Path(home).expanduser() / ".config" / "arbiter-hub" / "config.toml"
+        if home
+        else Path(USER_PATH).expanduser()
+    )
     candidates.append(Path(SYSTEM_PATH))
     return candidates
 

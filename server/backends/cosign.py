@@ -119,7 +119,7 @@ class CosignBackend:
             if proc.returncode == 0:
                 lines = stdout.decode().strip().split("\n")
                 version_line = next(
-                    (l.strip() for l in lines if "GitVersion:" in l),
+                    (line.strip() for line in lines if "GitVersion:" in line),
                     "",
                 )
                 ver = version_line.split(":", 1)[-1].strip() if version_line else "unknown"

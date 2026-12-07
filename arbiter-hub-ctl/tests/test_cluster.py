@@ -1,11 +1,9 @@
 """Tests for the cluster lifecycle commands (ansible-runner wrapper)."""
 
-from unittest.mock import MagicMock
 
 import pytest
-from click.testing import CliRunner
-
 from arbiter_hub_ctl import cli
+from click.testing import CliRunner
 
 
 class FakeRunner:
@@ -46,7 +44,10 @@ def test_cluster_install_passes_inventory_and_tags(tmp_path, fake_playbook):
     inv = tmp_path / "inventory.ini"
     inv.write_text("[hub]\nhub.example.test\n")
 
-    result = CliRunner().invoke(cli.main, ["cluster", "install", "--inventory", str(inv), "--tags", "hub"])
+    result = CliRunner().invoke(
+        cli.main,
+        ["cluster", "install", "--inventory", str(inv), "--tags", "hub"],
+    )
 
     assert result.exit_code == 0
     assert fake_playbook[0]["playbook"] == "install.yml"

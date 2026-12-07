@@ -1,8 +1,9 @@
 """Verify Falco alert ingestion requires authentication and validates container IDs."""
 
+from unittest.mock import MagicMock
+
 import pytest
 from httpx import ASGITransport, AsyncClient
-from unittest.mock import MagicMock
 
 from server.main import create_app
 from server.models.db import get_session

@@ -4,8 +4,8 @@ import pytest
 
 from server.backends.base import AttestationBackend
 from server.backends.cosign import CosignBackend
-from server.backends.rekor import RekorBackend
 from server.backends.mock_attestation import MockAttestationBackend
+from server.backends.rekor import RekorBackend
 from server.models.db import AttestationVerdict
 
 

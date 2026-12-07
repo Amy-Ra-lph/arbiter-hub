@@ -46,7 +46,6 @@ async def lifespan(app: FastAPI):
         )
     if settings.falco_healthz_url:
         from server.backends.falco import FalcoBackend
-
         from server.models.db import async_session
 
         registry.register(
@@ -95,7 +94,10 @@ async def lifespan(app: FastAPI):
         )
     app.state.backend_registry = registry
 
-    scheduler = StalenessScheduler(interval_seconds=settings.stale_check_interval_seconds, registry=registry)
+    scheduler = StalenessScheduler(
+        interval_seconds=settings.stale_check_interval_seconds,
+        registry=registry,
+    )
     scheduler.start()
     app.state.staleness_scheduler = scheduler
 

@@ -3,7 +3,6 @@ import base64
 
 import httpx
 import pytest
-
 from arbiter_hub_ctl.auth import AuthError, TokenProvider
 
 IDP = "https://idp.example.test/idp"
@@ -35,8 +34,16 @@ def make_provider():
 
 
 def test_discovers_token_endpoint_and_uses_basic_auth(httpx_mock):
-    httpx_mock.add_response(url=f"{IDP}/.well-known/openid-configuration", json=discovery_response().json(), status_code=200)
-    httpx_mock.add_response(url=TOKEN_URL, json={"access_token": "tok-1", "token_type": "Bearer"}, status_code=200)
+    httpx_mock.add_response(
+        url=f"{IDP}/.well-known/openid-configuration",
+        json=discovery_response().json(),
+        status_code=200,
+    )
+    httpx_mock.add_response(
+        url=TOKEN_URL,
+        json={"access_token": "tok-1", "token_type": "Bearer"},
+        status_code=200,
+    )
 
     async def scenario():
         async with httpx.AsyncClient(verify=False) as client:
@@ -54,8 +61,16 @@ def test_discovers_token_endpoint_and_uses_basic_auth(httpx_mock):
 
 
 def test_token_is_cached_between_calls(httpx_mock):
-    httpx_mock.add_response(url=f"{IDP}/.well-known/openid-configuration", json=discovery_response().json(), status_code=200)
-    httpx_mock.add_response(url=TOKEN_URL, json={"access_token": "tok-1"}, status_code=200)
+    httpx_mock.add_response(
+        url=f"{IDP}/.well-known/openid-configuration",
+        json=discovery_response().json(),
+        status_code=200,
+    )
+    httpx_mock.add_response(
+        url=TOKEN_URL,
+        json={"access_token": "tok-1"},
+        status_code=200,
+    )
 
     async def scenario():
         provider = make_provider()
@@ -69,9 +84,21 @@ def test_token_is_cached_between_calls(httpx_mock):
 
 
 def test_invalidate_forces_new_token(httpx_mock):
-    httpx_mock.add_response(url=f"{IDP}/.well-known/openid-configuration", json=discovery_response().json(), status_code=200)
-    httpx_mock.add_response(url=TOKEN_URL, json={"access_token": "tok-1"}, status_code=200)
-    httpx_mock.add_response(url=TOKEN_URL, json={"access_token": "tok-2"}, status_code=200)
+    httpx_mock.add_response(
+        url=f"{IDP}/.well-known/openid-configuration",
+        json=discovery_response().json(),
+        status_code=200,
+    )
+    httpx_mock.add_response(
+        url=TOKEN_URL,
+        json={"access_token": "tok-1"},
+        status_code=200,
+    )
+    httpx_mock.add_response(
+        url=TOKEN_URL,
+        json={"access_token": "tok-2"},
+        status_code=200,
+    )
 
     async def scenario():
         provider = make_provider()
@@ -85,7 +112,11 @@ def test_invalidate_forces_new_token(httpx_mock):
 
 
 def test_bad_credentials_error_includes_status_and_body(httpx_mock):
-    httpx_mock.add_response(url=f"{IDP}/.well-known/openid-configuration", json=discovery_response().json(), status_code=200)
+    httpx_mock.add_response(
+        url=f"{IDP}/.well-known/openid-configuration",
+        json=discovery_response().json(),
+        status_code=200,
+    )
     httpx_mock.add_response(
         url=TOKEN_URL,
         status_code=401,
@@ -105,7 +136,11 @@ def test_bad_credentials_error_includes_status_and_body(httpx_mock):
 
 
 def test_discovery_failure_is_reported(httpx_mock):
-    httpx_mock.add_response(url=f"{IDP}/.well-known/openid-configuration", status_code=503, text="unavailable")
+    httpx_mock.add_response(
+        url=f"{IDP}/.well-known/openid-configuration",
+        status_code=503,
+        text="unavailable",
+    )
 
     async def scenario():
         async with httpx.AsyncClient(verify=False) as client:
@@ -118,8 +153,16 @@ def test_discovery_failure_is_reported(httpx_mock):
 
 
 def test_missing_token_in_response_is_reported(httpx_mock):
-    httpx_mock.add_response(url=f"{IDP}/.well-known/openid-configuration", json=discovery_response().json(), status_code=200)
-    httpx_mock.add_response(url=TOKEN_URL, json={"token_type": "Bearer"}, status_code=200)
+    httpx_mock.add_response(
+        url=f"{IDP}/.well-known/openid-configuration",
+        json=discovery_response().json(),
+        status_code=200,
+    )
+    httpx_mock.add_response(
+        url=TOKEN_URL,
+        json={"token_type": "Bearer"},
+        status_code=200,
+    )
 
     async def scenario():
         async with httpx.AsyncClient(verify=False) as client:

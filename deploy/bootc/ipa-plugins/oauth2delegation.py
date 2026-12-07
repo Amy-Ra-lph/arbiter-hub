@@ -260,7 +260,7 @@ class oauth2delegation_check(Command):
             wl = self.api.Command.oauth2workload_show(workload)["result"]
         except errors.NotFound:
             return dict(
-                summary='DENIED: workload identity "%s" not found' % workload,
+                summary=f'DENIED: workload identity "{workload}" not found',
                 result=dict(allowed=False, reason="workload_not_found"),
             )
 
@@ -269,7 +269,7 @@ class oauth2delegation_check(Command):
             wl_enabled = wl_enabled[0] if wl_enabled else True
         if wl_enabled is False or str(wl_enabled).upper() == "FALSE":
             return dict(
-                summary='DENIED: workload "%s" is disabled' % workload,
+                summary=f'DENIED: workload "{workload}" is disabled',
                 result=dict(allowed=False, reason="workload_disabled"),
             )
 
@@ -283,9 +283,10 @@ class oauth2delegation_check(Command):
         # DESIGN: Uses CN string names (not DNs) for source/target references.
         # DN references would break when entries move or get renamed, and
         # the IPA CLI would need DN resolution for every add/check command.
+        escaped = ldap.filter.escape_filter_chars(workload)
         filt = (
             "(&(objectClass=oauth2DelegationRule)"
-            "(oauth2delegatesource=%s))" % ldap.filter.escape_filter_chars(workload)
+            f"(oauth2delegatesource={escaped}))"
         )
 
         try:
@@ -297,7 +298,7 @@ class oauth2delegation_check(Command):
 
         if not entries:
             return dict(
-                summary='DENIED: no delegation rules for workload "%s"' % workload,
+                summary=f'DENIED: no delegation rules for workload "{workload}"',
                 result=dict(allowed=False, reason="no_delegation_rules"),
             )
 
@@ -494,13 +495,15 @@ class oauth2delegation_check(Command):
             }
 
             return dict(
-                summary='ALLOWED: rule "%s" authorizes %s to act as %s'
-                % (rule_name, workload, target_user),
+                summary=(
+                    f'ALLOWED: rule "{rule_name}" authorizes'
+                    f' {workload} to act as {target_user}'
+                ),
                 result=result,
             )
 
         # No rule matched all criteria
         return dict(
-            summary="DENIED: no matching rule for %s acting as %s" % (workload, target_user),
+            summary=f"DENIED: no matching rule for {workload} acting as {target_user}",
             result=dict(allowed=False, reason="no_matching_rule"),
         )

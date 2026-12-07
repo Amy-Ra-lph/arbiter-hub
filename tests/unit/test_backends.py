@@ -1,7 +1,10 @@
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
+import respx
 
 from server.backends.base import (
     AttestationBackend,
@@ -9,7 +12,13 @@ from server.backends.base import (
     BackendRegistry,
 )
 from server.backends.keylime import KeylimeBackend
-from server.models.db import AttestationVerdict, BackendType, Workload, WorkloadState, WorkloadType
+from server.models.db import (
+    AttestationVerdict,
+    BackendType,
+    Workload,
+    WorkloadState,
+    WorkloadType,
+)
 
 
 def _make_workload(**overrides):
@@ -83,11 +92,6 @@ async def test_keylime_health_unreachable():
 
 
 # --- attestation_status verdict mapping tests ---
-
-import httpx
-import respx
-from dataclasses import dataclass, field
-from typing import Any
 
 
 @dataclass

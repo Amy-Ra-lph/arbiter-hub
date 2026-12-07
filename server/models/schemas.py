@@ -4,11 +4,11 @@ from typing import Annotated, TypeVar
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from server.models.db import AttestationVerdict, BackendType, WorkloadState, WorkloadType
+
 ConstrainedName = Annotated[str, StringConstraints(min_length=1, max_length=255)]
 ConstrainedPrincipal = Annotated[str, StringConstraints(min_length=1, max_length=512)]
 ConstrainedText = Annotated[str, StringConstraints(max_length=4096)]
-
-from server.models.db import AttestationVerdict, BackendType, WorkloadState, WorkloadType
 
 T = TypeVar("T")
 

@@ -48,13 +48,15 @@ class HubClient:
             await self._http.aclose()
             self._http = None
 
-    async def __aenter__(self) -> "HubClient":
+    async def __aenter__(self) -> HubClient:
         return self
 
     async def __aexit__(self, *exc) -> None:
         await self.aclose()
 
-    async def _request(self, method: str, path: str, *, auth: bool = True, **kwargs) -> httpx.Response:
+    async def _request(
+        self, method: str, path: str, *, auth: bool = True, **kwargs,
+    ) -> httpx.Response:
         client = self._client()
         headers = dict(kwargs.pop("headers", {}))
         if auth:
