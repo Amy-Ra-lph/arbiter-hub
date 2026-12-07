@@ -42,22 +42,55 @@
     enabled: true
     daemon_reload: true
 
-- name: Obtain a Hub API token for webhook registration
+- name: Fetch the ahdapa client secret from the IdM node
+  ansible.builtin.slurp:
+    src: /etc/arbiter-hub/ahdapa-client-secret
+  register: _arbiter_eda_client_secret
+  delegate_to: "{{ groups['idm'][0] }}"
+  no_log: true
+  when: arbiter_idp_type != 'local'
+
+- name: Obtain an admin token via OIDC client_credentials
+  ansible.builtin.uri:
+    url: "{{ arbiter_oidc_issuer }}/token"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      grant_type: client_credentials
+      client_id: "{{ arbiter_oidc_client_id }}"
+      client_secret: "{{ _arbiter_eda_client_secret.content | b64decode | trim }}"
+      scope: "openid attestation-admin"
+    validate_certs: false
+    status_code: [200]
+  register: _arbiter_eda_oidc_token
+  until: _arbiter_eda_oidc_token.status | default(0) == 200
+  retries: 5
+  delay: 3
+  no_log: true
+  when: arbiter_idp_type != 'local'
+
+- name: Obtain a local admin token for webhook registration (standalone)
   ansible.builtin.uri:
     url: "http://localhost:{{ arbiter_api_port }}/auth/local"
     method: POST
     body_format: json
     body:
-      username: "{{ (arbiter_idp_type == 'local') | ternary(arbiter_local_admin_user, 'admin') }}"
-      password: >-
-        {{ (arbiter_idp_type == 'local')
-           | ternary(arbiter_local_admin_password | default(''),
-                     arbiter_service_password | default('')) }}
+      username: "{{ arbiter_local_admin_user }}"
+      password: "{{ arbiter_local_admin_password | default('') }}"
     status_code: [200, 201]
-  register: _arbiter_eda_token
-  until: _arbiter_eda_token.status | default(0) in [200, 201]
+  register: _arbiter_eda_local_token
+  until: _arbiter_eda_local_token.status | default(0) in [200, 201]
   retries: 5
   delay: 3
+  no_log: true
+  when: arbiter_idp_type == 'local'
+
+- name: Resolve the EDA registration token
+  ansible.builtin.set_fact:
+    _arbiter_eda_token: >-
+      {{ (arbiter_idp_type != 'local')
+         | ternary(_arbiter_eda_oidc_token.json.access_token | default(''),
+                   _arbiter_eda_local_token.json.access_token | default('')) }}
   no_log: true
 
 - name: Register the EDA webhook with the Hub API
@@ -67,7 +100,7 @@
     body_format: json
     headers:
       Origin: "http://localhost:{{ arbiter_api_port }}"
-      Authorization: "Bearer {{ _arbiter_eda_token.json.access_token }}"
+      Authorization: "Bearer {{ _arbiter_eda_token }}"
     body:
       url: "http://{{ arbiter_hub_hostname }}:{{ arbiter_eda_port }}/"
       events: ["state_transition"]
