@@ -1,6 +1,9 @@
 import socket
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
+
+from server.auth.dependencies import get_caller
+from server.auth.models import CallerIdentity
 
 router = APIRouter()
 
@@ -27,7 +30,7 @@ async def health(request: Request):
 
 
 @router.get("/backends")
-async def backends(request: Request):
+async def backends(request: Request, caller: CallerIdentity = Depends(get_caller)):
     # BackendRegistry is available in app.state (if lifespan ran)
     registry = getattr(request.app.state, "backend_registry", None)
     if not registry:
