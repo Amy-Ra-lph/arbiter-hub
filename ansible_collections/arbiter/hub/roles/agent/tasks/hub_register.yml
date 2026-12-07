@@ -57,6 +57,16 @@
              or (_arbiter_password_token_value | default('')) }}
       no_log: true
 
+    - name: Build workload metadata with Keylime fields
+      ansible.builtin.set_fact:
+        _arbiter_workload_metadata:
+          role: agent
+          falco: true
+          hostname: "{{ arbiter_agent_hostname }}"
+          keylime_agent_uuid: "{{ _arbiter_keylime_agent_uuid | default('') }}"
+          keylime_agent_ip: "{{ arbiter_agent_ip | default(ansible_default_ipv4.address, true) }}"
+      no_log: true
+
     - name: Register this agent with the Hub API
       ansible.builtin.uri:
         url: "{{ arbiter_hub_api_url }}/workloads"
@@ -69,10 +79,7 @@
           display_name: "agent-{{ arbiter_agent_hostname }}"
           workload_type: bootc
           backend_types: ["keylime"]
-          metadata:
-            role: agent
-            falco: true
-            hostname: "{{ arbiter_agent_hostname }}"
+          metadata: "{{ _arbiter_workload_metadata }}"
         status_code: [200, 201, 409]
         validate_certs: false
       register: _arbiter_registration
@@ -82,6 +89,47 @@
       changed_when: _arbiter_registration.status | default(0) in [200, 201]
       failed_when: false
       no_log: true
+
+    - name: Update existing workload metadata on conflict
+      when:
+        - _arbiter_registration.status | default(0) == 409
+        - _arbiter_keylime_agent_uuid | default('') | length > 0
+      block:
+        - name: Look up the existing workload ID
+          ansible.builtin.uri:
+            url: "{{ arbiter_hub_api_url }}/workloads?count=50"
+            method: GET
+            headers:
+              Authorization: "Bearer {{ _arbiter_hub_token }}"
+            validate_certs: false
+          register: _arbiter_existing_workloads
+          failed_when: false
+          no_log: true
+
+        - name: Find workload ID by principal
+          ansible.builtin.set_fact:
+            _arbiter_existing_wid: >-
+              {{ (_arbiter_existing_workloads.json.items
+                  | selectattr('ipa_principal', 'equalto', arbiter_agent_principal)
+                  | map(attribute='id') | first) | default('') }}
+          no_log: true
+
+        - name: Patch workload metadata with Keylime agent UUID
+          ansible.builtin.uri:
+            url: "{{ arbiter_hub_api_url }}/workloads/{{ _arbiter_existing_wid }}"
+            method: PATCH
+            body_format: json
+            headers:
+              Authorization: "Bearer {{ _arbiter_hub_token }}"
+            body:
+              metadata: "{{ _arbiter_workload_metadata }}"
+            status_code: [200]
+            validate_certs: false
+          register: _arbiter_patch_result
+          changed_when: _arbiter_patch_result.status == 200
+          failed_when: false
+          no_log: true
+          when: _arbiter_existing_wid | length > 0
 
     - name: Warn when the Hub API token could not be obtained
       ansible.builtin.debug:

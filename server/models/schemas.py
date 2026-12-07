@@ -46,6 +46,12 @@ class WorkloadCreate(BaseModel):
         return data
 
 
+class WorkloadUpdate(BaseModel):
+    display_name: ConstrainedName | None = None
+    stale_ttl_seconds: int | None = Field(default=None, ge=60, le=604800)
+    metadata: dict | None = None
+
+
 class WorkloadRead(BaseModel):
     id: uuid.UUID
     ipa_principal: str
