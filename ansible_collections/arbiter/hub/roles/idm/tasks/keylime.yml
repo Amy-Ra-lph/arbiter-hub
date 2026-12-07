@@ -18,12 +18,19 @@
         - /etc/keylime/registrar.conf
       notify: restart keylime
 
+    - name: Check current EK cert verification setting
+      ansible.builtin.command:
+        cmd: grep -q '^require_ek_cert = True' /etc/keylime/tenant.conf
+      register: _arbiter_keylime_ek_cert_strict
+      changed_when: false
+      failed_when: false
+
     - name: Relax EK certificate verification for swtpm demo TPMs
       ansible.builtin.lineinfile:
         path: /etc/keylime/tenant.conf
         regexp: '^require_ek_cert = True'
         line: 'require_ek_cert = False'
-      when: not (_arbiter_keylime_tenant_require_ek_cert | bool)
+      when: _arbiter_keylime_ek_cert_strict.rc == 0
       notify: restart keylime
 
     - name: Enable the Keylime registrar and verifier

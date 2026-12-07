@@ -11,7 +11,12 @@
     quiet: true
 
 - name: Check the MCP sidecars
-  ansible.builtin.command: podman ps --format {% raw %}{{ .Names }}{% endraw %}
+  ansible.builtin.command:
+    argv:
+      - podman
+      - ps
+      - --format
+      - "{{ '{{ .Names }}' }}"
   register: _arbiter_health_agent_containers
   changed_when: false
 

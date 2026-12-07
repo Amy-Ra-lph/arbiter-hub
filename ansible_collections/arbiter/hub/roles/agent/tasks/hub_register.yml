@@ -79,7 +79,7 @@
       until: _arbiter_registration.status | default(0) in [200, 201, 409]
       retries: 5
       delay: 5
-      changed_when: _arbiter_registration.status | default(0) in [200, 201, 409]
+      changed_when: _arbiter_registration.status | default(0) in [200, 201]
       failed_when: false
       no_log: true
 
