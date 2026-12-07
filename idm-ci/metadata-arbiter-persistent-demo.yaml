@@ -1,0 +1,113 @@
+---
+# metadata-arbiter-persistent-demo.yaml — Long-lived Arbiter Hub demo
+#
+# Same 3-node topology as metadata-arbiter-demo-3node.yaml but designed
+# for multi-month deployments. Uses rebuild.yaml single-playbook
+# orchestration instead of the phase-by-phase pipeline.
+#
+# Lifetime: 90 days (2160 hours). Extend via:
+#   mrack extend --hours 2160
+#
+# Key differences from the 7-day metadata:
+#   - SPIRE ca_ttl raised to 720h (30 days) in spire-server.conf
+#   - No teardown phase
+#   - rebuild.yaml handles all phases 0-11 in one playbook
+#   - SSH key-only auth recommended (disable PasswordAuthentication)
+#
+# OS: Fedora 44 — COPR abbra/modrnizer-darc (includes synta/ahdapa/akamu).
+#
+# Provision:
+#   IDMCI_SUT_LIFETIME=7776000 te metadata-arbiter-persistent-demo.yaml
+#
+# Jenkins:
+#   IDMCI_METADATA_URL=<raw-github-url>
+#   IDMCI_SUT_LIFETIME=7776000
+#   IDMCI_HAS_RANDOM_DOMAIN=disable
+#   IDMCI_SKIP_TEARDOWN=true
+
+domains:
+  - name: arbiter.demo
+    type: ipa
+    hosts:
+      - name: idm.arbiter.demo
+        role: master
+        group: ipaserver
+        os: fedora-44
+      - name: hub.arbiter.demo
+        role: client
+        group: ipaclient
+        os: fedora-44
+      - name: agent.arbiter.demo
+        role: client
+        group: ipaclient
+        os: fedora-44
+
+phases:
+  - name: init
+    steps:
+      - playbook: init/testrunner-dir.yaml
+
+  - name: provision
+    steps:
+      - playbook: provision/mrack-up.yaml
+      - playbook: provision/wait.yaml
+
+  - name: prep
+    steps:
+      - playbook: prep/redhat-base.yaml
+      - playbook: prep/copr.yaml
+        extra_vars:
+          enable_copr:
+            - abbra/modrnizer-darc
+      - playbook: prep/repos.yaml
+      - playbook: prep/install-ipa-packages.yaml
+        extra_vars:
+          IPA_VERSION: '4.14'
+      - playbook: prep/firewall.yaml
+      - playbook: prep/ipa-network.yaml
+      - playbook: prep/ipa-server-install.yaml
+        extra_vars:
+          ipaserver_setup_dns: true
+          ipaserver_forwarders:
+            - 8.8.8.8
+          ipaserver_no_reverse: true
+      - command: >-
+          ipa-client-install
+          --domain arbiter.demo
+          --server idm.arbiter.demo
+          -p admin --password=Secret123 -U
+        host: hub.arbiter.demo
+      - command: >-
+          ipa-client-install
+          --domain arbiter.demo
+          --server idm.arbiter.demo
+          -p admin --password=Secret123 -U
+        host: agent.arbiter.demo
+
+  - name: rebuild
+    steps:
+      - playbook: arbiter/rebuild.yaml
+
+  - name: harden
+    steps:
+      # Disable password auth for long-lived deployment
+      - command: >-
+          sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/'
+          /etc/ssh/sshd_config && systemctl reload sshd
+        host: idm.arbiter.demo
+      - command: >-
+          sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/'
+          /etc/ssh/sshd_config && systemctl reload sshd
+        host: hub.arbiter.demo
+      - command: >-
+          sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/'
+          /etc/ssh/sshd_config && systemctl reload sshd
+        host: agent.arbiter.demo
+
+  - name: test
+    steps:
+      - playbook: arbiter/e2e-test.yaml
+
+  - name: teardown
+    steps:
+      - command: echo "Persistent demo — no teardown"
