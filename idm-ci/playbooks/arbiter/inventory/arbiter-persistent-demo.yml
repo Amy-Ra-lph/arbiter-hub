@@ -1,0 +1,41 @@
+---
+# Persistent demo inventory — IdM-CI OpenStack (720h lifetime)
+#
+# After provisioning, fill in the IPs from Jenkins/te output.
+#
+# Usage:
+#   ansible-playbook -i inventory/arbiter-persistent-demo.yml rebuild.yaml \
+#     -e arbiter_oidc_client_secret=$(uuidgen)
+#
+# IPA admin password matches metadata prep phase (--password=Secret123).
+all:
+  vars:
+    ansible_user: root
+    ansible_ssh_private_key_file: ~/.ssh/idm_ci_key
+    ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+    ipaserver_admin_password: "Secret123"
+    demo_user_password: "DemoUser2026"
+    vault_arbiter_db_password: "ArbiterDB2026"
+
+  children:
+    ipaserver:
+      hosts:
+        idm.arbiter.demo:
+          ansible_host: "{{ idm_ip | default('10.0.198.108') }}"
+
+    ipaclient:
+      hosts:
+        hub.arbiter.demo:
+          ansible_host: "{{ hub_ip | default('10.0.198.15') }}"
+        agent.arbiter.demo:
+          ansible_host: "{{ agent_ip | default('10.0.198.239') }}"
+
+    arbiter_hub:
+      hosts:
+        hub.arbiter.demo:
+          ansible_host: "{{ hub_ip | default('10.0.198.15') }}"
+
+    arbiter_agent:
+      hosts:
+        agent.arbiter.demo:
+          ansible_host: "{{ agent_ip | default('10.0.198.239') }}"
