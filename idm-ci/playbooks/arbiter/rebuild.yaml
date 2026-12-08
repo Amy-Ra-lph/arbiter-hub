@@ -634,11 +634,30 @@
 # PHASE 10 — Validation: health check + E2E tests                (~1-2 min)
 ###############################################################################
 
-- name: "PHASE 10a — Health check (all hub services)"
+- name: "PHASE 10a — SSH hardening (disable password auth)"
+  tags: [phase10, harden]
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Disable password authentication
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^#?PasswordAuthentication"
+        line: "PasswordAuthentication no"
+      notify: Reload sshd
+
+  handlers:
+    - name: Reload sshd
+      ansible.builtin.systemd:
+        name: sshd
+        state: reloaded
+
+- name: "PHASE 10b — Health check (all hub services)"
   tags: [phase10, validation]
   ansible.builtin.import_playbook: health-check.yaml
 
-- name: "PHASE 10b — E2E tests (12 API endpoint tests)"
+- name: "PHASE 10c — E2E tests (12 API endpoint tests)"
   tags: [phase10, validation]
   ansible.builtin.import_playbook: e2e-test.yaml
 

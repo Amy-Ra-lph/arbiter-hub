@@ -60,9 +60,11 @@
         state: directory
         mode: "0755"
 
-    - name: Initialize swtpm
+    - name: Initialize swtpm (EK + platform certs required for Keylime attestation)
       ansible.builtin.command:
-        cmd: swtpm_setup --tpmstate /var/lib/swtpm/mytpm --tpm2 --createek
+        cmd: >-
+          swtpm_setup --tpmstate /var/lib/swtpm/mytpm --tpm2
+          --createek --create-ek-cert --create-platform-cert
         creates: /var/lib/swtpm/mytpm/tpm2-00.permall
 
     - name: Deploy swtpm systemd unit (socket mode for VMs)
@@ -135,6 +137,12 @@
         path: /etc/keylime/registrar.conf
         regexp: "^ip ="
         line: 'ip = "0.0.0.0"'
+
+    - name: Disable EK cert verification (swtpm has no manufacturer cert)
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/tenant.conf
+        regexp: "^require_ek_cert ="
+        line: 'require_ek_cert = False'
 
     - name: Start keylime-verifier
       ansible.builtin.systemd:

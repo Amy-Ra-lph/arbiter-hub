@@ -8,7 +8,7 @@
   hosts: ipaclient
   become: true
   vars:
-    arbiter_cert_mode: "ipa"  # "ipa" or "bundle"
+    arbiter_cert_mode: "bundle"  # "ipa" or "bundle" (bundle is default — IPA certmonger unreliable on OpenStack)
     arbiter_cert_dir: "/etc/arbiter/keylime"
     arbiter_cert_bundle_dir: ""  # set for bundle mode: dir with ca.crt, client.crt, client.key
     arbiter_ipa_service: "HTTP/{{ ansible_fqdn }}"
@@ -123,23 +123,27 @@
             src: "{{ arbiter_cert_bundle_dir }}/ca.crt"
             dest: "{{ arbiter_cert_dir }}/ca.crt"
             mode: "0644"
+            setype: cert_t
 
         - name: Copy client certificate
           ansible.builtin.copy:
             src: "{{ arbiter_cert_bundle_dir }}/client.crt"
             dest: "{{ arbiter_cert_dir }}/client.crt"
             mode: "0644"
+            setype: cert_t
 
         - name: Copy client key
           ansible.builtin.copy:
             src: "{{ arbiter_cert_bundle_dir }}/client.key"
             dest: "{{ arbiter_cert_dir }}/client.key"
             mode: "0600"
+            setype: cert_t
 
-    - name: Set cert file permissions
+    - name: Set cert file permissions and SELinux context
       ansible.builtin.file:
         path: "{{ arbiter_cert_dir }}/{{ item.name }}"
         mode: "{{ item.mode }}"
+        setype: cert_t
       loop:
         - { name: "ca.crt", mode: "0644" }
         - { name: "client.crt", mode: "0644" }

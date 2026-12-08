@@ -180,7 +180,7 @@
           Image={{ arbiter_api_image }}
           ContainerName=arbiter-hub-api
           Network=arbiter-hub.network
-          PublishPort=8400:8400
+          PublishPort=127.0.0.1:8400:8400
           AddHost={{ arbiter_keylime_verifier_host }}:{{ arbiter_keylime_verifier_ip }}
           AddHost={{ arbiter_agent_host }}:{{ arbiter_agent_ip }}
           Volume=arbiter-hub-certs.volume:/etc/arbiter/certs:ro,Z
