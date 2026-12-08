@@ -63,7 +63,7 @@
               data_dir = "{{ spire_data_dir }}"
               log_level = "INFO"
 
-              ca_ttl = "24h"
+              ca_ttl = "720h"
               default_x509_svid_ttl = "1h"
               default_jwt_svid_ttl = "5m"
           }
@@ -124,19 +124,28 @@
       until: spire_health.rc == 0
       changed_when: false
 
-    - name: Generate join token for agent node
+    - name: Check if agent is already attested
+      ansible.builtin.command:
+        cmd: spire-server agent list -socketPath /tmp/spire-server/private/api.sock
+      register: _spire_agent_list
+      changed_when: false
+      failed_when: false
+
+    - name: Generate join token for agent node (skip if already attested)
       ansible.builtin.command:
         cmd: >-
           spire-server token generate
           -spiffeID spiffe://{{ trust_domain }}/agent/arbiter-agent
           -socketPath /tmp/spire-server/private/api.sock
-          -ttl 600
+          -ttl 3600
       register: join_token_result
       changed_when: true
+      when: "'arbiter-agent' not in (_spire_agent_list.stdout | default(''))"
 
     - name: Extract join token
       ansible.builtin.set_fact:
         spire_join_token: "{{ join_token_result.stdout | regex_search('Token: (.+)', '\\1') | first }}"
+      when: join_token_result is not skipped
 
   handlers:
     - name: restart spire-server
@@ -173,6 +182,7 @@
       loop:
         - "{{ spire_install_dir }}"
         - "{{ spire_data_dir }}"
+        - "{{ spire_data_dir }}/keys"
         - "{{ spire_conf_dir }}"
 
     - name: Download SPIRE release
@@ -251,7 +261,17 @@
         mode: "0640"
       when: spire_bundle.rc != 0
 
-    - name: Deploy SPIRE agent systemd unit
+    - name: Write join token file (consumed on first attestation)
+      ansible.builtin.copy:
+        content: "{{ spire_join_token }}"
+        dest: "{{ spire_data_dir }}/join-token"
+        owner: spire
+        group: spire
+        mode: "0600"
+      when: spire_join_token is defined
+      no_log: true
+
+    - name: Deploy SPIRE agent systemd unit (no embedded join token)
       ansible.builtin.copy:
         dest: /etc/systemd/system/spire-agent.service
         mode: "0644"
@@ -264,22 +284,64 @@
           Type=simple
           User=spire
           Group=spire
-          ExecStart=/usr/local/bin/spire-agent run -config {{ spire_conf_dir }}/agent.conf -joinToken {{ spire_join_token }}
+          ExecStart=/usr/local/bin/spire-agent run -config {{ spire_conf_dir }}/agent.conf
           Restart=on-failure
           RestartSec=5
           AmbientCapabilities=CAP_SYS_PTRACE
 
           [Install]
           WantedBy=multi-user.target
+      notify: reload spire-agent
 
-    - name: Start SPIRE agent
+    - name: Check if agent is already attested
+      ansible.builtin.stat:
+        path: "{{ spire_data_dir }}/keys/agent_svid.der"
+      register: _spire_agent_svid
+
+    - name: Initial attestation with join token
+      ansible.builtin.command:
+        cmd: >-
+          spire-agent run -config {{ spire_conf_dir }}/agent.conf
+          -joinToken {{ spire_join_token }}
+      become_user: spire
+      async: 10
+      poll: 0
+      when:
+        - spire_join_token is defined
+        - not _spire_agent_svid.stat.exists
+      register: _spire_initial_attest
+
+    - name: Wait for initial attestation to complete
+      ansible.builtin.command:
+        cmd: spire-agent healthcheck -socketPath /tmp/spire-agent/public/api.sock
+      register: _spire_initial_health
+      retries: 15
+      delay: 5
+      until: _spire_initial_health.rc == 0
+      changed_when: false
+      when: _spire_initial_attest is not skipped
+
+    - name: Stop one-shot attestation process
+      ansible.builtin.command:
+        cmd: pkill -f "spire-agent run.*joinToken"
+      failed_when: false
+      changed_when: true
+      when: _spire_initial_attest is not skipped
+
+    - name: Remove consumed join token file
+      ansible.builtin.file:
+        path: "{{ spire_data_dir }}/join-token"
+        state: absent
+      when: _spire_initial_attest is not skipped
+
+    - name: Start SPIRE agent via systemd (uses stored SVID)
       ansible.builtin.systemd:
         name: spire-agent
         state: started
         enabled: true
         daemon_reload: true
 
-    - name: Wait for agent attestation
+    - name: Wait for agent health
       ansible.builtin.command:
         cmd: spire-agent healthcheck -socketPath /tmp/spire-agent/public/api.sock
       register: agent_health
@@ -287,6 +349,11 @@
       delay: 5
       until: agent_health.rc == 0
       changed_when: false
+
+  handlers:
+    - name: reload spire-agent
+      ansible.builtin.systemd:
+        daemon_reload: true
 
 - name: Verify SPIRE agent registration
   hosts: ipaserver
@@ -367,6 +434,12 @@
           </Location>
       notify: reload httpd
 
+    - name: Create SPIRE discovery directory
+      ansible.builtin.file:
+        path: /var/www/html/spire/.well-known
+        state: directory
+        mode: "0755"
+
     - name: Deploy SPIRE OIDC discovery endpoint
       ansible.builtin.copy:
         dest: /var/www/html/spire/.well-known/openid-configuration
@@ -379,12 +452,6 @@
             "subject_types_supported": ["public"],
             "id_token_signing_alg_values_supported": ["ES256"]
           }
-
-    - name: Create SPIRE discovery directory
-      ansible.builtin.file:
-        path: /var/www/html/spire/.well-known
-        state: directory
-        mode: "0755"
 
     - name: Deploy SPIRE OIDC discovery httpd config
       ansible.builtin.copy:
