@@ -25,7 +25,7 @@
     arbiter_api_image: "quay.io/rhel-security/arbiter-hub-api:latest"
     arbiter_mcp_image: "quay.io/rhel-security/arbiter-hub-mcp:latest"
     arbiter_ui_image: "docker.io/library/nginx:alpine"
-    arbiter_db_image: "registry.redhat.io/rhel10/postgresql-16:latest"
+    arbiter_db_image: "quay.io/sclorg/postgresql-16-c9s:latest"
     arbiter_db_password: "{{ vault_arbiter_db_password }}"
     arbiter_db_user: "arbiter"
     arbiter_db_name: "arbiter"
@@ -42,7 +42,7 @@
     quay_robot_user: "{{ vault_quay_robot_user | default('') }}"
     quay_robot_token: "{{ vault_quay_robot_token | default('') }}"
     arbiter_repo: "https://github.com/Amy-Ra-lph/arbiter-hub.git"
-    arbiter_repo_branch: "{{ lookup('env', 'ARBITER_HUB_BRANCH') | default('openshell-podman-deploy', true) }}"
+    arbiter_repo_branch: "{{ lookup('env', 'ARBITER_HUB_BRANCH') | default('main', true) }}"
   tasks:
     - name: Install podman
       ansible.builtin.dnf:
@@ -188,7 +188,7 @@
           Volume=/etc/arbiter/cosign:/etc/arbiter/cosign:ro,Z
           Volume=/usr/local/bin/cosign:/usr/local/bin/cosign:ro,Z
           Volume=/etc/arbiter/seed-policies.json:/etc/arbiter/seed-policies.json:ro,Z
-          Environment=ARBITER_DATABASE_URL=postgresql+asyncpg://{{ arbiter_db_user }}:{{ arbiter_db_password }}@arbiter-hub-db:5432/{{ arbiter_db_name }}
+          Environment=ARBITER_DATABASE_URL=postgresql+asyncpg://{{ arbiter_db_user }}:{{ arbiter_db_password | urlencode }}@arbiter-hub-db:5432/{{ arbiter_db_name }}
           Environment=ARBITER_KEYLIME_VERIFIER_URL={{ arbiter_keylime_verifier_url }}
           Environment=ARBITER_KEYLIME_CA_CERT=/etc/arbiter/keylime/ca.crt
           Environment=ARBITER_KEYLIME_CLIENT_CERT=/etc/arbiter/keylime/client.crt
@@ -196,6 +196,7 @@
           Environment=ARBITER_FALCO_HEALTHZ_URL={{ arbiter_falco_healthz_url }}
           Environment=ARBITER_COSIGN_PUBLIC_KEY={{ arbiter_cosign_public_key }}
           Environment=ARBITER_COSIGN_INSECURE_IGNORE_TLOG=true
+          Environment=ARBITER_AUTH_MODE=dev
           SecurityLabelDisable=true
 
           [Service]
@@ -255,9 +256,9 @@
           podman run --rm
           --network systemd-arbiter-hub
           --entrypoint sh
-          -e ARBITER_DATABASE_URL=postgresql+asyncpg://{{ arbiter_db_user }}:{{ arbiter_db_password }}@arbiter-hub-db:5432/{{ arbiter_db_name }}
+          -e ARBITER_DATABASE_URL=postgresql+asyncpg://{{ arbiter_db_user }}:{{ arbiter_db_password | urlencode }}@arbiter-hub-db:5432/{{ arbiter_db_name }}
           {{ arbiter_api_image }}
-          -c "sed -i 's|arbiter:arbiter@localhost|{{ arbiter_db_user }}:{{ arbiter_db_password }}@arbiter-hub-db|' alembic.ini && python3.12 -m alembic upgrade head"
+          -c "sed -i 's|arbiter:arbiter@localhost|{{ arbiter_db_user }}:{{ arbiter_db_password | urlencode }}@arbiter-hub-db|' alembic.ini && python3.12 -m alembic upgrade head"
       register: alembic_result
       changed_when: "'Running upgrade' in alembic_result.stderr"
 
@@ -282,14 +283,24 @@
       ansible.builtin.shell:
         cmd: |
           podman exec arbiter-hub-api bash -c 'cat > /tmp/seed.py << "PYEOF"
-          import json, urllib.request
+          import json, os, urllib.request
+          base = "http://127.0.0.1:8400"
+          headers = {"Content-Type": "application/json"}
+          # Probe auth requirement — if 401, auth mode is not dev
+          try:
+              urllib.request.urlopen(f"{base}/policies")
+          except urllib.error.HTTPError as e:
+              if e.code == 401:
+                  print("Auth required — seed policies deferred to post-OIDC phase")
+                  raise SystemExit(0)
+              raise
           policies = json.load(open("/etc/arbiter/seed-policies.json"))
-          existing = json.loads(urllib.request.urlopen("http://127.0.0.1:8400/policies").read())["items"]
+          existing = json.loads(urllib.request.urlopen(f"{base}/policies").read())["items"]
           names = {p["name"] for p in existing}
           created = 0
           for p in policies:
               if p["name"] not in names:
-                  req = urllib.request.Request("http://127.0.0.1:8400/policies", data=json.dumps(p).encode(), headers={"Content-Type": "application/json"}, method="POST")
+                  req = urllib.request.Request(f"{base}/policies", data=json.dumps(p).encode(), headers=headers, method="POST")
                   urllib.request.urlopen(req)
                   created += 1
           print(f"Seeded {created} new policies ({len(names)} already existed)")

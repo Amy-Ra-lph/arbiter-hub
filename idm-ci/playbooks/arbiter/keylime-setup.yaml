@@ -185,6 +185,18 @@
         regexp: "^uuid ="
         line: 'uuid = "{{ keylime_agent_uuid }}"'
 
+    - name: Bind agent to all interfaces (allow cross-host verifier access)
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/agent.conf
+        regexp: "^ip ="
+        line: 'ip = "0.0.0.0"'
+
+    - name: Set routable contact_ip for verifier callbacks
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/agent.conf
+        regexp: "^contact_ip ="
+        line: 'contact_ip = "{{ ansible_default_ipv4.address }}"'
+
     - name: Create keylime_agent drop-in directory
       ansible.builtin.file:
         path: /etc/systemd/system/keylime_agent.service.d
@@ -213,10 +225,47 @@
         host: 127.0.0.1
         timeout: 30
 
-- name: Register agents with verifier
+- name: Configure agent trusted_client_ca for tenant mTLS
+  hosts: ipaclient
+  become: true
+  tasks:
+    - name: Copy tenant CA cert to agent
+      ansible.builtin.slurp:
+        src: /var/lib/keylime/cv_ca/cacert.crt
+      delegate_to: "{{ groups['ipaserver'][0] }}"
+      register: _tenant_ca
+
+    - name: Write tenant CA cert
+      ansible.builtin.copy:
+        dest: /var/lib/keylime/cacert.crt
+        content: "{{ _tenant_ca.content | b64decode }}"
+        owner: keylime
+        group: keylime
+        mode: "0640"
+
+    - name: Set trusted_client_ca (string, not list — agent parser rejects lists)
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/agent.conf
+        regexp: "^trusted_client_ca ="
+        line: 'trusted_client_ca = "cacert.crt"'
+      notify: Restart keylime agent
+
+  handlers:
+    - name: Restart keylime agent
+      ansible.builtin.systemd:
+        name: keylime_agent
+        state: restarted
+
+- name: Configure tenant dual CA trust and register agents
   hosts: ipaserver
   become: true
   tasks:
+    - name: Configure tenant to trust both cv_ca and reg_ca
+      ansible.builtin.lineinfile:
+        path: /etc/keylime/tenant.conf
+        regexp: "^trusted_server_ca ="
+        line: 'trusted_server_ca = ["cacert.crt", "/var/lib/keylime/reg_ca/cacert.crt"]'
+
     - name: Register each client agent with verifier
       ansible.builtin.command:
         cmd: >
