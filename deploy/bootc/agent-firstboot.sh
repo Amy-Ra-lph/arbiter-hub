@@ -88,12 +88,12 @@ if command -v swtpm &>/dev/null; then
     TPMSTATE=/var/lib/swtpm-agent
     mkdir -p "$TPMSTATE"
 
-    # Fedora 44 SELinux denies systemd exec of swtpm_exec_t (203/EXEC).
-    # A copy labelled bin_t runs. Tracked as a Fedora policy bug, not a repo bug.
+    # swtpm_systemd.te provides init_t→swtpm_t domain transition.
+    # arbiter_hub.fc labels /var/lib/swtpm-bin as swtpm_exec_t.
     SWTPM_BIN=/usr/bin/swtpm
     if cp /usr/bin/swtpm /var/lib/swtpm-bin 2>/dev/null; then
         chmod 755 /var/lib/swtpm-bin
-        chcon -t bin_t /var/lib/swtpm-bin 2>/dev/null || true
+        restorecon /var/lib/swtpm-bin 2>/dev/null || true
         SWTPM_BIN=/var/lib/swtpm-bin
     fi
 

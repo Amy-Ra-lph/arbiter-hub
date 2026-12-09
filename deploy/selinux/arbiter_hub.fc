@@ -1,0 +1,2 @@
+/var/www/spire(/.*)?    system_u:object_r:httpd_sys_content_t:s0
+/var/lib/swtpm-bin      system_u:object_r:swtpm_exec_t:s0

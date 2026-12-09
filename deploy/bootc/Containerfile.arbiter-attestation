@@ -48,9 +48,20 @@ COPY deploy/bootc/config.env.example /etc/arbiter-hub/config.env.example
 COPY deploy/bootc/spire-server.conf /etc/spire/server/server.conf
 COPY deploy/bootc/spire-server.service /etc/systemd/system/spire-server.service
 
+# SELinux policy modules (persistent across restorecon/relabel)
+COPY deploy/selinux/*.pp /usr/share/selinux/packages/
+RUN semodule -i /usr/share/selinux/packages/swtpm_systemd.pp \
+             /usr/share/selinux/packages/arbiter_hub.pp 2>/dev/null || true
+
+# Post-upgrade reconciliation (SELinux relabel, container update, DB migrate)
+COPY deploy/bootc/arbiter-post-upgrade.service /etc/systemd/system/
+COPY deploy/bootc/arbiter-post-upgrade.sh /usr/local/sbin/arbiter-post-upgrade
+COPY deploy/bootc/post-upgrade.d/ /usr/local/lib/arbiter-hub/post-upgrade.d/
+
 # Directories for runtime config injected at firstboot
 RUN mkdir -p /etc/arbiter/keylime /etc/arbiter/cosign /etc/arbiter-hub \
              /var/lib/spire/server /etc/spire/server \
+             /var/lib/arbiter-hub \
     && chown -R spire:spire /var/lib/spire/server /etc/spire/server
 
 # Lab access
@@ -60,6 +71,9 @@ RUN echo 'root:Secret123!' | chpasswd \
     && echo '%wheel ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/wheel-nopasswd
 
 RUN chmod 755 /usr/local/sbin/arbiter-hub-firstboot \
+               /usr/local/sbin/arbiter-post-upgrade \
+    && chmod 755 /usr/local/lib/arbiter-hub/post-upgrade.d/*.sh \
     && systemctl enable arbiter-hub-firstboot.service \
+                        arbiter-post-upgrade.service \
                         spire-server.service \
                         qemu-guest-agent.service

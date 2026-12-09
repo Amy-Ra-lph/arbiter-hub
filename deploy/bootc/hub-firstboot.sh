@@ -363,10 +363,9 @@ PY
     cp /var/www/spire/.well-known/spire-jwks.json /etc/arbiter/spire/jwks.json 2>/dev/null || true
     chmod 644 /var/www/spire/.well-known/spire-jwks.json 2>/dev/null || true
 
-    # nginx is denied reading var_t files under SELinux (agent got HTTP 403
-    # fetching /spire-bundle.crt). /var/www/spire has no built-in fcontext
-    # rule, so restorecon is a no-op — label it explicitly for httpd.
-    chcon -R -t httpd_sys_content_t /var/www/spire 2>/dev/null || true
+    # arbiter_hub.fc defines /var/www/spire as httpd_sys_content_t.
+    # restorecon applies the persistent label from policy (not volatile chcon).
+    restorecon -R /var/www/spire 2>/dev/null || true
 
     # JWKS/bundle locations are declared in nginx-arbiter-hub.conf.template
     systemctl reload nginx 2>/dev/null || true

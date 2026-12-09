@@ -43,6 +43,11 @@ COPY deploy/bootc/spire-agent.service /etc/systemd/system/spire-agent.service
 RUN mkdir -p /var/lib/spire/agent/keys /etc/spire/agent \
     && chown -R spire:spire /var/lib/spire/agent /etc/spire/agent
 
+# SELinux policy modules (persistent across restorecon/relabel)
+COPY deploy/selinux/*.pp /usr/share/selinux/packages/
+RUN semodule -i /usr/share/selinux/packages/swtpm_systemd.pp \
+             /usr/share/selinux/packages/arbiter_hub.pp 2>/dev/null || true
+
 # swtpm setup for virtual TPM (lab/demo — production uses hardware TPM)
 COPY deploy/bootc/swtpm-setup.sh /usr/local/sbin/arbiter-swtpm-setup
 COPY deploy/bootc/swtpm-setup.service /etc/systemd/system/arbiter-swtpm-setup.service

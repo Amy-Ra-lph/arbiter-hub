@@ -1,0 +1,18 @@
+module arbiter_hub 1.0;
+
+require {
+    type httpd_t;
+    type httpd_sys_content_t;
+    type unreserved_port_t;
+    class tcp_socket name_connect;
+    class file { getattr open read };
+    class dir { getattr open read search };
+}
+
+# nginx (httpd_t) connects to container ports for reverse proxy
+# (API on 8400, MCP on 8401, KBS on 8085)
+allow httpd_t unreserved_port_t:tcp_socket name_connect;
+
+# nginx serves SPIRE bundle from /var/www/spire
+allow httpd_t httpd_sys_content_t:dir { getattr open read search };
+allow httpd_t httpd_sys_content_t:file { getattr open read };
