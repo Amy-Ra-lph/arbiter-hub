@@ -6,20 +6,20 @@
 
 | Role | Hostname | IP |
 |------|----------|-----|
-| IDM (identity + SPIRE server) | idm.arbiter.demo | 10.0.198.108 |
-| Hub (API + UI + EDA) | hub.arbiter.demo | 10.0.198.15 |
-| Agent (Keylime + Falco + SPIRE) | agent.arbiter.demo | 10.0.198.239 |
+| IDM (identity + SPIRE server) | idm.arbiter.demo | `<CLUSTER_IDM>` |
+| Hub (API + UI + EDA) | hub.arbiter.demo | `<CLUSTER_HUB>` |
+| Agent (Keylime + Falco + SPIRE) | agent.arbiter.demo | `<CLUSTER_AGENT>` |
 
 ```bash
 # SSH (all nodes)
-ssh -i ~/.ssh/idm_ci_key root@10.0.198.108   # IDM
-ssh -i ~/.ssh/idm_ci_key root@10.0.198.15     # Hub
-ssh -i ~/.ssh/idm_ci_key root@10.0.198.239    # Agent
+ssh -i ~/.ssh/idm_ci_key root@<CLUSTER_IDM>    # IDM
+ssh -i ~/.ssh/idm_ci_key root@<CLUSTER_HUB>    # Hub
+ssh -i ~/.ssh/idm_ci_key root@<CLUSTER_AGENT>  # Agent
 
 # /etc/hosts (add to your laptop)
-10.0.198.108  idm.arbiter.demo
-10.0.198.15   hub.arbiter.demo
-10.0.198.239  agent.arbiter.demo
+<CLUSTER_IDM>   idm.arbiter.demo
+<CLUSTER_HUB>   hub.arbiter.demo
+<CLUSTER_AGENT>  agent.arbiter.demo
 ```
 
 **Expires:** ~2027-01-06 | **API:** 127.0.0.1:8400 (nginx proxies HTTPS)

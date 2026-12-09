@@ -23,9 +23,9 @@ on:
         default: demo
 
 env:
-  CLUSTER_HUB: 10.0.198.15
-  CLUSTER_AGENT: 10.0.198.239
-  CLUSTER_IDM: 10.0.198.108
+  CLUSTER_HUB: ${{ secrets.CLUSTER_HUB }}
+  CLUSTER_AGENT: ${{ secrets.CLUSTER_AGENT }}
+  CLUSTER_IDM: ${{ secrets.CLUSTER_IDM }}
   SSH_KEY_PATH: /tmp/deploy-key
 
 jobs:

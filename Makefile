@@ -6,9 +6,9 @@ SSH_KEY ?= ~/.ssh/idm_ci_key
 SERVICES := api mcp kbs ui
 BOOTC_IMAGES := idm-identity arbiter-attestation arbiter-signing arbiter-agent
 
-CLUSTER_HUB ?= 10.0.198.15
-CLUSTER_AGENT ?= 10.0.198.239
-CLUSTER_IDM ?= 10.0.198.108
+CLUSTER_HUB ?=
+CLUSTER_AGENT ?=
+CLUSTER_IDM ?=
 
 .PHONY: build-services build-bootc build-selinux build-all
 .PHONY: push-services push-bootc push-all

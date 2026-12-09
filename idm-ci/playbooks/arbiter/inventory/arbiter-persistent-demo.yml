@@ -21,21 +21,21 @@ all:
     ipaserver:
       hosts:
         idm.arbiter.demo:
-          ansible_host: "{{ idm_ip | default('10.0.198.108') }}"
+          ansible_host: "{{ idm_ip }}"
 
     ipaclient:
       hosts:
         hub.arbiter.demo:
-          ansible_host: "{{ hub_ip | default('10.0.198.15') }}"
+          ansible_host: "{{ hub_ip }}"
         agent.arbiter.demo:
-          ansible_host: "{{ agent_ip | default('10.0.198.239') }}"
+          ansible_host: "{{ agent_ip }}"
 
     arbiter_hub:
       hosts:
         hub.arbiter.demo:
-          ansible_host: "{{ hub_ip | default('10.0.198.15') }}"
+          ansible_host: "{{ hub_ip }}"
 
     arbiter_agent:
       hosts:
         agent.arbiter.demo:
-          ansible_host: "{{ agent_ip | default('10.0.198.239') }}"
+          ansible_host: "{{ agent_ip }}"

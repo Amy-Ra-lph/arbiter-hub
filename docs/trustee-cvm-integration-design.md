@@ -387,7 +387,7 @@ arbiter-hub-ctl workload quick-enroll \
 - Azure subscription with CVM-capable VM sizes (DCasv5/ECasv5)
 - Service account credentials for Hub auth (OIDC client `arbiter-cvm-agent`)
 - `snpguest` binary on the CVM (from `github.com/virtee/snpguest`)
-- Network path: CVM → Hub API (10.0.198.15:8400 or via tunnel)
+- Network path: CVM → Hub API (`<CLUSTER_HUB>`:8400 or via tunnel)
 
 ### Steps
 
@@ -518,7 +518,7 @@ dnf install -y s390-tools  # provides pvattest
 ## Open Questions
 
 1. **AMD cert chain for Azure**: Pull from Azure THIM endpoint at runtime (Trustee can do this automatically via `vendor_certs_dir` or fetch mode), or bundle?
-2. **Network path**: Can Vitaly's Azure CVM reach the demo cluster (10.0.198.*)? Options: VPN, SSH tunnel, or public-facing Hub endpoint.
+2. **Network path**: Can Vitaly's Azure CVM reach the demo cluster? Options: VPN, SSH tunnel, or public-facing Hub endpoint.
 3. **Re-attestation interval**: How often should the CVM re-prove its TEE integrity? Trustee tokens have a TTL — suggest 1h default matching `default_stale_ttl_seconds`.
 4. **SVSM follow-on**: Add Keylime runtime attestation inside CVM via SVSM vTPM? Azure SVSM support is in preview — would enable `["trustee", "keylime"]` composite.
 5. **Reference values provisioning**: Who maintains the expected launch measurements per CVM image? Needs an RVPS update workflow when VM images change.

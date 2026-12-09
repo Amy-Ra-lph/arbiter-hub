@@ -10,7 +10,7 @@ We're adding real Trustee-based CVM attestation to Arbiter Hub and I'd like to u
 
 1. An Azure SEV-SNP CVM (DCasv5) you can stand up — RHEL 9 preferred
 2. `snpguest` installed on it (for SNP report extraction)
-3. Network path from the CVM to our demo Hub (10.0.198.15:8400) — WireGuard tunnel is fine if you still have the setup from the Blastwall PoC
+3. Network path from the CVM to our demo Hub (`<CLUSTER_HUB>`:8400) — WireGuard tunnel is fine if you still have the setup from the Blastwall PoC
 
 **What we've built for you:**
 
