@@ -10,7 +10,7 @@ interface WorkloadCreatePayload {
   ipa_principal: string;
   display_name: string;
   workload_type: string;
-  backend_type: string;
+  backend_types: string[];
   stale_ttl_seconds?: number;
   metadata?: Record<string, unknown>;
 }

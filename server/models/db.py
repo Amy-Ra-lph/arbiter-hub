@@ -56,6 +56,8 @@ class BackendType(enum.StrEnum):
     REKOR = "rekor"
     FALCO = "falco"
     MEASURED_BOOT = "measured_boot"
+    BOOTC = "bootc"
+    CVM = "cvm"
     MOCK_ATTESTATION = "mock_attestation"
 
 

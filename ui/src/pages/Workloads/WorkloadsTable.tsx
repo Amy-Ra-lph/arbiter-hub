@@ -29,7 +29,7 @@ const COLUMNS: { key: string; label: string; sortable: boolean }[] = [
   { key: "ipa_principal", label: "IPA Principal", sortable: true },
   { key: "workload_type", label: "Type", sortable: true },
   { key: "current_state", label: "State", sortable: true },
-  { key: "backend_type", label: "Backend", sortable: true },
+  { key: "backend_types", label: "Backends", sortable: false },
   { key: "ttl", label: "TTL", sortable: false },
   { key: "registered_at", label: "Registered", sortable: true },
 ];
@@ -125,7 +125,7 @@ const WorkloadsTable: React.FC<WorkloadsTableProps> = ({
             <Td dataLabel="State">
               <StateBadge state={w.current_state} />
             </Td>
-            <Td dataLabel="Backend">{w.backend_type}</Td>
+            <Td dataLabel="Backends">{w.backend_types?.join(", ") ?? "—"}</Td>
             <Td dataLabel="TTL">
               <TTLCountdown
                 lastAttestedAt={w.last_attested_at}

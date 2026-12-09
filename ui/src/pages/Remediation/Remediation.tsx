@@ -101,7 +101,7 @@ const Remediation: React.FC = () => {
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 24, marginTop: 12, fontSize: 13 }}>
                       <div><strong>Impact</strong><br />{impactLabel(w.current_state)}</div>
-                      <div><strong>Backend</strong><br />{w.backend_type}</div>
+                      <div><strong>Backends</strong><br />{w.backend_types?.join(", ") ?? "—"}</div>
                       <div><strong>Principal</strong><br /><span style={{ fontFamily: "var(--pf-t--global--font-family--mono)" }}>{w.ipa_principal}</span></div>
                     </div>
                   </div>

@@ -21,6 +21,8 @@ export enum BackendType {
   REKOR = "rekor",
   FALCO = "falco",
   MEASURED_BOOT = "measured_boot",
+  BOOTC = "bootc",
+  CVM = "cvm",
 }
 
 export enum AttestationVerdict {
@@ -36,7 +38,7 @@ export interface Workload {
   display_name: string;
   workload_type: WorkloadType;
   current_state: WorkloadState;
-  backend_type: BackendType;
+  backend_types: BackendType[];
   stale_ttl_seconds: number;
   registered_at: string;
   last_attested_at: string | null;

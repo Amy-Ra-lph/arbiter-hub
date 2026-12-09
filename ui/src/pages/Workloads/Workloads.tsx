@@ -63,7 +63,9 @@ const Workloads: React.FC = () => {
       result = result.filter((w) => w.workload_type === typeFilter);
     }
     if (backendFilter) {
-      result = result.filter((w) => w.backend_type === backendFilter);
+      result = result.filter((w) =>
+        w.backend_types?.includes(backendFilter as never)
+      );
     }
     if (search) {
       const lower = search.toLowerCase();

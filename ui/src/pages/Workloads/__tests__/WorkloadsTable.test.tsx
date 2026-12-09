@@ -11,7 +11,7 @@ const mockWorkload: Workload = {
   display_name: "web-api",
   workload_type: WorkloadType.SERVICE,
   current_state: WorkloadState.HEALTHY,
-  backend_type: BackendType.KEYLIME,
+  backend_types: [BackendType.KEYLIME, BackendType.FALCO],
   stale_ttl_seconds: 3600,
   registered_at: "2026-10-17T12:00:00Z",
   last_attested_at: "2026-10-17T13:00:00Z",
@@ -34,7 +34,7 @@ describe("WorkloadsTable", () => {
     );
     expect(screen.getByText("web-api")).toBeDefined();
     expect(screen.getByText("healthy")).toBeDefined();
-    expect(screen.getByText("keylime")).toBeDefined();
+    expect(screen.getByText("keylime, falco")).toBeDefined();
   });
 
   it("renders empty state when no workloads", () => {

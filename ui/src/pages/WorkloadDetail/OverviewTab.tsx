@@ -31,9 +31,9 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ workload }) => {
                 </DescriptionListDescription>
               </DescriptionListGroup>
               <DescriptionListGroup>
-                <DescriptionListTerm>Backend</DescriptionListTerm>
+                <DescriptionListTerm>Backends</DescriptionListTerm>
                 <DescriptionListDescription>
-                  {workload.backend_type}
+                  {workload.backend_types?.join(", ") ?? "—"}
                 </DescriptionListDescription>
               </DescriptionListGroup>
               <DescriptionListGroup>

@@ -120,11 +120,13 @@ function TopologyContent() {
         },
       });
 
-      edges.push({
-        id: `edge-${w.id}`,
-        type: "edge",
-        source: `workload-${w.id}`,
-        target: `backend-${w.backend_type}`,
+      (w.backend_types ?? []).forEach((bt: string) => {
+        edges.push({
+          id: `edge-${w.id}-${bt}`,
+          type: "edge",
+          source: `workload-${w.id}`,
+          target: `backend-${bt}`,
+        });
       });
     });
 
@@ -197,9 +199,9 @@ function TopologyContent() {
                     </DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
-                    <DescriptionListTerm>Backend</DescriptionListTerm>
+                    <DescriptionListTerm>Backends</DescriptionListTerm>
                     <DescriptionListDescription>
-                      {selectedNode.workload.backend_type}
+                      {selectedNode.workload.backend_types?.join(", ") ?? "—"}
                     </DescriptionListDescription>
                   </DescriptionListGroup>
                   <DescriptionListGroup>
