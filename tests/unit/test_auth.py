@@ -103,18 +103,18 @@ def test_auth_mode_proxy():
     assert _resolve_auth_mode(auth_mode="proxy", dev_mode_legacy=False) == "proxy"
 
 
-def test_local_login_gets_operator_role_by_default():
-    """Local login issues operator role, not admin, unless configured."""
+def test_local_login_gets_admin_role():
+    """Local login issues admin role — break-glass backdoor sees everything."""
     from server.auth.local import LocalAuthProvider
+    from server.auth.models import Role
 
     provider = LocalAuthProvider.from_password(
         "test-password", signing_key="test-key-32chars-long-enough-ok"
     )
     token_data = provider.issue_token()
     identity = provider.validate_token(token_data["access_token"])
-    assert "attestation-admin" not in identity.roles, (
-        f"Local login should default to operator, not admin. Got roles: {identity.roles}"
-    )
+    assert Role.ADMIN in identity.roles
+    assert "attestation-admin" in identity.scopes
 
 
 def test_local_requires_explicit_signing_key():

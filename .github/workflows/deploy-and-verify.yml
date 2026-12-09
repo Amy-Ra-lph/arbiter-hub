@@ -1,0 +1,73 @@
+name: Deploy and verify
+
+on:
+  workflow_run:
+    workflows: ["Build bootc images"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "What to deploy"
+        type: choice
+        options:
+          - all
+          - services-only
+          - bootc-only
+        default: all
+      cluster:
+        description: "Target cluster (demo or staging)"
+        type: choice
+        options:
+          - demo
+        default: demo
+
+env:
+  CLUSTER_HUB: 10.0.198.15
+  CLUSTER_AGENT: 10.0.198.239
+  CLUSTER_IDM: 10.0.198.108
+  SSH_KEY_PATH: /tmp/deploy-key
+
+jobs:
+  deploy:
+    name: Deploy to cluster
+    runs-on: self-hosted
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write SSH key
+        run: |
+          echo "${{ secrets.IDM_CI_SSH_KEY }}" > $SSH_KEY_PATH
+          chmod 600 $SSH_KEY_PATH
+
+      - name: Deploy service container updates
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.scope != 'bootc-only' ||
+          github.event_name == 'workflow_run'
+        run: |
+          make service-update SSH_KEY=$SSH_KEY_PATH
+
+      - name: Deploy bootc image updates
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.scope != 'services-only' ||
+          github.event_name == 'workflow_run'
+        run: |
+          make upgrade-all SSH_KEY=$SSH_KEY_PATH
+
+      - name: Verify cluster health
+        run: |
+          make verify SSH_KEY=$SSH_KEY_PATH
+
+      - name: SELinux audit
+        run: |
+          make audit-selinux SSH_KEY=$SSH_KEY_PATH
+
+      - name: Cleanup
+        if: always()
+        run: rm -f $SSH_KEY_PATH
