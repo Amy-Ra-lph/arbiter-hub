@@ -1,0 +1,388 @@
+#!/bin/bash
+# arbiter-upgrade — switch an Arbiter Hub node to a new bootc image.
+#
+# Handles pre-flight checks, backup, bootc switch (or podman auto-update),
+# reboot wait, and post-upgrade verification for the 3-node topology:
+# hub, agent, signing.
+#
+# Usage:
+#   arbiter-upgrade <target-image> --role=hub [options]
+#   arbiter-upgrade --status --role=hub [--remote HOST]
+#   arbiter-upgrade --rollback --role=hub [--remote HOST]
+#   arbiter-upgrade --service-only --role=hub [--remote HOST]
+#
+# Examples:
+#   arbiter-upgrade quay.io/rhel-security/arbiter-hub:latest --role=hub
+#   arbiter-upgrade quay.io/rhel-security/arbiter-agent:latest --role=agent --remote agent1.example.com
+#   arbiter-upgrade --service-only --role=hub   # update containers without OS reboot
+#   arbiter-upgrade --status --role=signing --remote signing1.example.com
+
+set -euo pipefail
+
+STAMP_FILE="/var/lib/arbiter-hub/.image-version"
+BACKUP_BASE="/var/lib/arbiter-hub/backups"
+
+# Defaults
+REBOOT=true
+VERIFY=true
+REMOTE=""
+SSH_KEY="${SSH_KEY:-$HOME/.ssh/idm_ci_key}"
+SSH_OPTS="-o StrictHostKeyChecking=no -o ConnectTimeout=10"
+REBOOT_TIMEOUT=300
+SERVICE_RETRIES=24
+SERVICE_DELAY=15
+ROLE=""
+
+usage() {
+    cat <<'EOF'
+Usage: arbiter-upgrade <target-image> --role=hub|agent|signing [options]
+       arbiter-upgrade --status --role=ROLE [--remote HOST]
+       arbiter-upgrade --rollback --role=ROLE [--remote HOST]
+       arbiter-upgrade --service-only --role=ROLE [--remote HOST]
+
+Options:
+  --role=ROLE         Required. One of: hub, agent, signing
+  --no-reboot         Stage the image but don't reboot (manual reboot later)
+  --no-verify         Skip post-upgrade verification
+  --remote HOST       Run against a remote host via SSH
+  --ssh-key PATH      SSH private key (default: ~/.ssh/idm_ci_key or SSH_KEY env)
+  --timeout SECS      Reboot wait timeout (default: 300)
+  --status            Show current and staged image info, then exit
+  --rollback          Revert to the previous image and reboot
+  --service-only      Run podman auto-update instead of bootc switch (no reboot)
+  -h, --help          Show this help
+EOF
+    exit 0
+}
+
+log()  { echo "arbiter-upgrade: $*"; }
+err()  { echo "arbiter-upgrade: ERROR: $*" >&2; }
+warn() { echo "arbiter-upgrade: WARNING: $*" >&2; }
+
+run_cmd() {
+    if [[ -n "$REMOTE" ]]; then
+        ssh $SSH_OPTS -i "$SSH_KEY" "root@${REMOTE}" "$@"
+    else
+        eval "$@"
+    fi
+}
+
+# ── Parse arguments ────────────────────────────────────────────────
+
+TARGET_IMAGE=""
+MODE="upgrade"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --role=*)       ROLE="${1#--role=}"; shift ;;
+        --no-reboot)    REBOOT=false; shift ;;
+        --no-verify)    VERIFY=false; shift ;;
+        --remote)       REMOTE="$2"; shift 2 ;;
+        --ssh-key)      SSH_KEY="$2"; shift 2 ;;
+        --timeout)      REBOOT_TIMEOUT="$2"; shift 2 ;;
+        --status)       MODE="status"; shift ;;
+        --rollback)     MODE="rollback"; shift ;;
+        --service-only) MODE="service-only"; shift ;;
+        -h|--help)      usage ;;
+        -*)             err "Unknown option: $1"; usage ;;
+        *)              TARGET_IMAGE="$1"; shift ;;
+    esac
+done
+
+if [[ -z "$ROLE" ]]; then
+    err "--role is required (hub, agent, or signing)"
+    usage
+fi
+
+if [[ "$ROLE" != "hub" && "$ROLE" != "agent" && "$ROLE" != "signing" ]]; then
+    err "Invalid role: $ROLE (must be hub, agent, or signing)"
+    exit 1
+fi
+
+# ── Verify function (defined early so all modes can call it) ───────
+
+verify_role() {
+    log "Running post-upgrade verification (role=$ROLE)..."
+    case "$ROLE" in
+        hub)
+            log "  Checking hub API health..."
+            HEALTH=$(run_cmd "curl -sf http://localhost:8400/health 2>/dev/null" || echo "{}")
+            if echo "$HEALTH" | grep -q "backend_count"; then
+                log "  Hub API: OK"
+                BACKEND_COUNT=$(echo "$HEALTH" | run_cmd "python3 -c 'import sys,json; print(json.load(sys.stdin).get(\"backend_count\",\"unknown\"))' 2>/dev/null" || echo "unknown")
+                log "  Backend count: $BACKEND_COUNT"
+            else
+                warn "  Hub API: health check failed"
+            fi
+
+            log "  Checking backends..."
+            BACKENDS=$(run_cmd "curl -sf http://localhost:8400/backends 2>/dev/null" || echo "")
+            if [[ -n "$BACKENDS" ]]; then
+                log "  Backends: OK"
+            else
+                warn "  Backends: endpoint unreachable"
+            fi
+            ;;
+        agent)
+            for svc in keylime_agent falco spire-agent; do
+                STATUS=$(run_cmd "systemctl is-active $svc 2>/dev/null" || echo "inactive")
+                if [[ "$STATUS" == "active" ]]; then
+                    log "  $svc: OK"
+                else
+                    warn "  $svc: $STATUS"
+                fi
+            done
+            ;;
+        signing)
+            for svc in keylime_registrar keylime_verifier; do
+                STATUS=$(run_cmd "systemctl is-active $svc 2>/dev/null" || echo "inactive")
+                if [[ "$STATUS" == "active" ]]; then
+                    log "  $svc: OK"
+                else
+                    warn "  $svc: $STATUS"
+                fi
+            done
+            ;;
+    esac
+}
+
+# ── Status mode ────────────────────────────────────────────────────
+
+if [[ "$MODE" == "status" ]]; then
+    log "Current image status (role=$ROLE):"
+    run_cmd "bootc status" 2>/dev/null || run_cmd "bootc status --format=yaml" 2>/dev/null || true
+    echo
+    if run_cmd "test -f $STAMP_FILE" 2>/dev/null; then
+        log "Arbiter version stamp: $(run_cmd "cat $STAMP_FILE")"
+    fi
+    if run_cmd "rpm -q selinux-policy" 2>/dev/null; then
+        log "SELinux policy: $(run_cmd "rpm -q selinux-policy")"
+    fi
+
+    case "$ROLE" in
+        hub)
+            log "Hub services:"
+            run_cmd "curl -sf http://localhost:8400/health 2>/dev/null" && log "  API health: OK" || warn "  API health: unreachable"
+            run_cmd "systemctl is-active arbiter-hub-api.service 2>/dev/null" && log "  arbiter-hub-api: active" || warn "  arbiter-hub-api: inactive"
+            ;;
+        agent)
+            log "Agent services:"
+            for svc in keylime_agent falco spire-agent; do
+                run_cmd "systemctl is-active $svc 2>/dev/null" && log "  $svc: active" || warn "  $svc: inactive"
+            done
+            ;;
+        signing)
+            log "Signing services:"
+            for svc in keylime_registrar keylime_verifier; do
+                run_cmd "systemctl is-active $svc 2>/dev/null" && log "  $svc: active" || warn "  $svc: inactive"
+            done
+            ;;
+    esac
+    exit 0
+fi
+
+# ── Rollback mode ──────────────────────────────────────────────────
+
+if [[ "$MODE" == "rollback" ]]; then
+    log "Rolling back to previous image (role=$ROLE)..."
+    run_cmd "bootc rollback" || { err "bootc rollback failed"; exit 1; }
+    log "Rollback staged. Rebooting..."
+    if [[ -n "$REMOTE" ]]; then
+        ssh $SSH_OPTS -i "$SSH_KEY" "root@${REMOTE}" "reboot" || true
+        log "Waiting for $REMOTE to come back..."
+        sleep 10
+        for i in $(seq 1 $((REBOOT_TIMEOUT / 10))); do
+            if ssh $SSH_OPTS -i "$SSH_KEY" "root@${REMOTE}" "true" 2>/dev/null; then
+                log "Host is back"
+                break
+            fi
+            sleep 10
+        done
+    else
+        log "Rebooting locally..."
+        reboot
+    fi
+    exit 0
+fi
+
+# ── Service-only mode (podman auto-update, no OS reboot) ───────────
+
+if [[ "$MODE" == "service-only" ]]; then
+    log "Service-only update (role=$ROLE) — running podman auto-update..."
+    UPDATES=$(run_cmd "podman auto-update --dry-run 2>&1" || true)
+    if echo "$UPDATES" | grep -q "pending"; then
+        log "Updates available — pulling..."
+        run_cmd "podman auto-update" 2>&1 | while IFS= read -r line; do log "  $line"; done
+
+        if [[ "$ROLE" == "hub" ]]; then
+            log "Restarting hub API for config refresh..."
+            run_cmd "systemctl restart arbiter-hub-api.service 2>/dev/null" || true
+        fi
+        log "Service update complete"
+    else
+        log "All container images up to date"
+    fi
+
+    if [[ "$VERIFY" == "true" ]]; then
+        verify_role
+    fi
+    exit 0
+fi
+
+# ── Upgrade mode ───────────────────────────────────────────────────
+
+if [[ -z "$TARGET_IMAGE" ]]; then
+    err "Target image required"
+    usage
+fi
+
+# Pre-flight checks
+log "Pre-flight checks (role=$ROLE)..."
+
+BOOTC_STATUS=$(run_cmd "bootc status 2>&1 | head -5" || echo "unknown")
+log "  bootc status: $(echo "$BOOTC_STATUS" | head -1)"
+
+CURRENT_SELINUX=$(run_cmd "rpm -q selinux-policy 2>/dev/null" || echo "not-installed")
+log "  SELinux policy: $CURRENT_SELINUX"
+
+case "$ROLE" in
+    hub)
+        HEALTH=$(run_cmd "curl -sf http://localhost:8400/health 2>/dev/null" || echo "{}")
+        log "  Hub health: $HEALTH"
+        BACKEND_COUNT=$(echo "$HEALTH" | run_cmd "python3 -c 'import sys,json; print(json.load(sys.stdin).get(\"backend_count\",\"unknown\"))' 2>/dev/null" || echo "unknown")
+        log "  Backend count: $BACKEND_COUNT"
+        BACKENDS=$(run_cmd "curl -sf http://localhost:8400/backends 2>/dev/null | head -5" || echo "unreachable")
+        log "  Backends: $BACKENDS"
+        ;;
+    agent)
+        for svc in keylime_agent falco spire-agent; do
+            STATUS=$(run_cmd "systemctl is-active $svc 2>/dev/null" || echo "inactive")
+            log "  $svc: $STATUS"
+        done
+        ;;
+    signing)
+        for svc in keylime_registrar keylime_verifier; do
+            STATUS=$(run_cmd "systemctl is-active $svc 2>/dev/null" || echo "inactive")
+            log "  $svc: $STATUS"
+        done
+        ;;
+esac
+
+# Backup
+BACKUP_DIR="$BACKUP_BASE/pre-upgrade-$(date +%Y%m%d-%H%M%S)"
+log "Backing up to $BACKUP_DIR..."
+run_cmd "mkdir -p '$BACKUP_DIR'"
+run_cmd "cp '$STAMP_FILE' '$BACKUP_DIR/' 2>/dev/null" || true
+run_cmd "rpm -q selinux-policy > '$BACKUP_DIR/selinux-version.txt' 2>/dev/null" || true
+run_cmd "semodule -l > '$BACKUP_DIR/selinux-modules.txt' 2>/dev/null" || true
+run_cmd "bootc status > '$BACKUP_DIR/bootc-status-before.txt' 2>/dev/null" || true
+
+case "$ROLE" in
+    hub)
+        run_cmd "curl -sf http://localhost:8400/health > '$BACKUP_DIR/hub-health-before.json' 2>/dev/null" || true
+        run_cmd "curl -sf http://localhost:8400/backends > '$BACKUP_DIR/hub-backends-before.json' 2>/dev/null" || true
+        ;;
+    agent)
+        run_cmd "systemctl list-units 'keylime*' 'falco*' 'spire*' --no-pager > '$BACKUP_DIR/agent-services-before.txt' 2>/dev/null" || true
+        ;;
+    signing)
+        run_cmd "systemctl list-units 'keylime*' --no-pager > '$BACKUP_DIR/signing-services-before.txt' 2>/dev/null" || true
+        ;;
+esac
+
+# Switch
+log "Switching to: $TARGET_IMAGE"
+run_cmd "bootc switch '$TARGET_IMAGE'" || { err "bootc switch failed"; exit 1; }
+log "Image staged successfully"
+
+if [[ "$REBOOT" == "false" ]]; then
+    log "Staged only (--no-reboot). Run 'reboot' when ready."
+    log "After reboot, arbiter-post-upgrade.service will run automatically."
+    exit 0
+fi
+
+# Reboot and wait
+log "Rebooting..."
+if [[ -n "$REMOTE" ]]; then
+    ssh $SSH_OPTS -i "$SSH_KEY" "root@${REMOTE}" "reboot" || true
+    log "Waiting for $REMOTE to come back (timeout: ${REBOOT_TIMEOUT}s)..."
+    sleep 15
+    WAITED=15
+    while [[ $WAITED -lt $REBOOT_TIMEOUT ]]; do
+        if ssh $SSH_OPTS -i "$SSH_KEY" "root@${REMOTE}" "true" 2>/dev/null; then
+            log "Host is back after ${WAITED}s"
+            break
+        fi
+        sleep 10
+        WAITED=$((WAITED + 10))
+    done
+    if [[ $WAITED -ge $REBOOT_TIMEOUT ]]; then
+        err "Host did not come back within ${REBOOT_TIMEOUT}s"
+        exit 1
+    fi
+else
+    warn "Local reboot — this script will not continue after reboot."
+    warn "After reboot, run: arbiter-upgrade --status --role=$ROLE"
+    reboot
+    exit 0
+fi
+
+# Wait for services
+log "Waiting for $ROLE services..."
+for i in $(seq 1 $SERVICE_RETRIES); do
+    case "$ROLE" in
+        hub)
+            if run_cmd "curl -sf http://localhost:8400/health 2>/dev/null" | grep -q "backend_count"; then
+                log "Hub API healthy (attempt $i)"
+                break
+            fi
+            ;;
+        agent)
+            if run_cmd "systemctl is-active keylime_agent 2>/dev/null" | grep -q "active"; then
+                log "Agent services running (attempt $i)"
+                break
+            fi
+            ;;
+        signing)
+            if run_cmd "systemctl is-active keylime_registrar 2>/dev/null" | grep -q "active"; then
+                log "Signing services running (attempt $i)"
+                break
+            fi
+            ;;
+    esac
+    if [[ $i -eq $SERVICE_RETRIES ]]; then
+        err "$ROLE services did not start within $((SERVICE_RETRIES * SERVICE_DELAY))s"
+        run_cmd "journalctl -u arbiter-post-upgrade --no-pager -n 30" 2>/dev/null || true
+        exit 1
+    fi
+    sleep $SERVICE_DELAY
+done
+
+# Post-upgrade info
+NEW_SELINUX=$(run_cmd "rpm -q selinux-policy 2>/dev/null" || echo "unknown")
+log "Upgrade complete (role=$ROLE):"
+log "  SELinux policy: $NEW_SELINUX"
+
+# Check if post-upgrade service ran
+POST_UPGRADE_LOG=$(run_cmd "journalctl -u arbiter-post-upgrade --no-pager -n 10 2>/dev/null" || echo "")
+if echo "$POST_UPGRADE_LOG" | grep -q "Version changed\|Version unchanged\|First boot stamp"; then
+    log "  arbiter-post-upgrade: ran successfully"
+else
+    warn "  arbiter-post-upgrade: check journal for status"
+fi
+
+# Check SELinux hook
+SELINUX_LOG=$(run_cmd "journalctl -u arbiter-post-upgrade --no-pager 2>/dev/null | grep 'selinux-relabel'" || echo "")
+if [[ -n "$SELINUX_LOG" ]]; then
+    log "  SELinux relabel hook: ran"
+    echo "$SELINUX_LOG" | while IFS= read -r line; do log "    $line"; done
+else
+    log "  SELinux relabel hook: no output (may not have been needed)"
+fi
+
+# Verify
+if [[ "$VERIFY" == "true" ]]; then
+    verify_role
+fi
+
+log "Done."

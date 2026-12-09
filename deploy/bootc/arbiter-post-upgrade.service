@@ -1,0 +1,14 @@
+[Unit]
+Description=Arbiter Hub post-upgrade reconciliation
+After=network-online.target
+ConditionPathExists=/var/lib/arbiter-hub/.firstboot-complete
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/arbiter-post-upgrade
+TimeoutStartSec=300
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
