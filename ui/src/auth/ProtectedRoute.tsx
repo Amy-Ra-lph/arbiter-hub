@@ -26,7 +26,7 @@ export const ProtectedRoute: React.FC = () => {
         <PageSection>
           <EmptyState titleText="Logged out" headingLevel="h2">
             <EmptyStateBody>
-              You have been logged out of Arbiter Hub. Your Kerberos
+              You have been logged out. Your Kerberos
               session remains active. Run <code>kdestroy</code> to
               fully end your session.
             </EmptyStateBody>

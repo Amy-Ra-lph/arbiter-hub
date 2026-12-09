@@ -1,4 +1,5 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
+import { brand } from "src/branding";
 
 interface RoutesState {
   activePageName: string;
@@ -13,7 +14,7 @@ const initialState: RoutesState = {
   activeFirstLevel: "",
   activeSecondLevel: "",
   breadCrumbPath: [],
-  browserTitle: "Arbiter Hub",
+  browserTitle: brand.name,
 };
 
 const routesSlice = createSlice({
@@ -22,7 +23,7 @@ const routesSlice = createSlice({
   reducers: {
     updateActivePageName(state, action: PayloadAction<string>) {
       state.activePageName = action.payload;
-      document.title = `${action.payload} | Arbiter Hub`;
+      document.title = `${action.payload} | ${brand.name}`;
     },
     updateActiveFirstLevel(state, action: PayloadAction<string>) {
       state.activeFirstLevel = action.payload;

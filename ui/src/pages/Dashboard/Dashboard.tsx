@@ -266,7 +266,7 @@ const Dashboard: React.FC = () => {
           <CardBody>
             {healthError ? (
               <Alert variant="danger" title="API Unreachable" isInline>
-                Cannot connect to the Arbiter Hub API. Check that the API container is running.
+                Cannot connect to the API. Check that the API container is running.
               </Alert>
             ) : healthData ? (
               <div style={{ display: "flex", gap: "24px", alignItems: "center", flexWrap: "wrap" }}>

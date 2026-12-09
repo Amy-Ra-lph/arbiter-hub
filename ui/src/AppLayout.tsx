@@ -16,6 +16,7 @@ import {
 import { Outlet } from "react-router-dom";
 import Navigation from "src/navigation/Nav";
 import ArbiterLogo from "src/components/ArbiterLogo";
+import { brand } from "src/branding";
 import { useAuthContext } from "src/auth/OIDCProvider";
 
 const AppLayout: React.FC = () => {
@@ -34,7 +35,7 @@ const AppLayout: React.FC = () => {
           <ToolbarContent>
             <ToolbarItem align={{ default: "alignEnd" }}>
               <span style={{ fontSize: "14px", color: "var(--pf-t--global--text--color--subtle)" }}>
-                Federation Attestation Hub
+                {brand.subtitle}
               </span>
             </ToolbarItem>
             {authMode === "oidc" && user && (
