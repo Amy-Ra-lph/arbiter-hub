@@ -85,6 +85,10 @@
                       keys_path = "{{ spire_data_dir }}/keys.json"
                   }
               }
+
+              # Production: UpstreamAuthority "disk" chains SPIRE CA to IPA.
+              # Requires IPA-issued intermediate cert with CA:TRUE (pathlen:0).
+              # When enabled, set agent spire_trust_bundle = /etc/ipa/ca.crt.
           }
       notify: restart spire-server
 
@@ -140,7 +144,7 @@
           -ttl 3600
       register: join_token_result
       changed_when: true
-      when: "'arbiter-agent' not in (_spire_agent_list.stdout | default(''))"
+      when: "'SPIFFE ID' not in (_spire_agent_list.stdout | default(''))"
 
     - name: Extract join token
       ansible.builtin.set_fact:
@@ -164,6 +168,7 @@
     trust_domain: "arbiter.demo"
     spire_server_host: "{{ hostvars[groups['ipaserver'][0]]['ansible_fqdn'] }}"
     spire_join_token: "{{ hostvars[groups['ipaserver'][0]]['spire_join_token'] }}"
+    spire_trust_bundle: "{{ spire_data_dir }}/bootstrap.crt"
   tasks:
     - name: Create spire user
       ansible.builtin.user:
@@ -211,7 +216,7 @@
               server_address = "{{ spire_server_host }}"
               server_port = "8081"
               trust_domain = "{{ trust_domain }}"
-              trust_bundle_path = "{{ spire_data_dir }}/bootstrap.crt"
+              trust_bundle_path = "{{ spire_trust_bundle }}"
           }
 
           plugins {
@@ -231,7 +236,7 @@
                   }
               }
           }
-    - name: Fetch SPIRE server bundle via CLI
+    - name: Fetch SPIRE server bundle
       ansible.builtin.command:
         cmd: >-
           spire-server bundle show
@@ -239,7 +244,6 @@
       delegate_to: "{{ spire_server_host }}"
       register: spire_bundle
       changed_when: false
-      failed_when: false
 
     - name: Write SPIRE server bundle
       ansible.builtin.copy:
@@ -248,18 +252,24 @@
         owner: spire
         group: spire
         mode: "0640"
-      when: spire_bundle.rc == 0
+      register: _bootstrap_updated
 
-    - name: Copy IPA CA as bootstrap cert (fallback)
-      ansible.builtin.copy:
-        src: /etc/ipa/ca.crt
-        dest: "{{ spire_data_dir }}/bootstrap.crt"
-        remote_src: true
-        force: false
+    - name: Wipe stale agent state after CA rotation
+      ansible.builtin.file:
+        path: "{{ spire_data_dir }}/{{ item }}"
+        state: absent
+      loop:
+        - keys
+      when: _bootstrap_updated.changed
+
+    - name: Recreate agent keys directory after wipe
+      ansible.builtin.file:
+        path: "{{ spire_data_dir }}/keys"
+        state: directory
         owner: spire
         group: spire
-        mode: "0640"
-      when: spire_bundle.rc != 0
+        mode: "0750"
+      when: _bootstrap_updated.changed
 
     - name: Write join token file (consumed on first attestation)
       ansible.builtin.copy:
@@ -367,21 +377,30 @@
       register: agent_list
       changed_when: false
 
+    - name: Extract agent SPIFFE ID
+      ansible.builtin.shell:
+        cmd: >-
+          spire-server agent list -socketPath /tmp/spire-server/private/api.sock
+          | grep -oP 'SPIFFE ID\s*:\s*\Kspiffe://\S+' | head -1
+      register: _agent_spiffe_id
+      changed_when: false
+      failed_when: _agent_spiffe_id.stdout == ''
+
     - name: Verify agent is attested
       ansible.builtin.assert:
         that:
-          - "'arbiter-agent' in agent_list.stdout"
-        fail_msg: "SPIRE agent not registered with server"
+          - _agent_spiffe_id.stdout | length > 0
+        fail_msg: "No SPIRE agent attested — check agent logs and join token"
 
-    - name: Display registered agents
+    - name: Display agent identity
       ansible.builtin.debug:
-        var: agent_list.stdout_lines
+        msg: "Agent SPIFFE ID: {{ _agent_spiffe_id.stdout }}"
 
     - name: Register workload entries
       ansible.builtin.command:
         cmd: >-
           spire-server entry create
-          -parentID spiffe://{{ trust_domain }}/agent/arbiter-agent
+          -parentID {{ _agent_spiffe_id.stdout }}
           -spiffeID spiffe://{{ trust_domain }}/workload/{{ item.name }}
           -selector unix:uid:0
           -socketPath /tmp/spire-server/private/api.sock
@@ -462,6 +481,25 @@
           <Location "/spire/.well-known/openid-configuration">
               Require all granted
               Header set Content-Type "application/json"
+          </Location>
+      notify: reload httpd
+
+    - name: Serve SPIRE x509 bundle via httpd
+      ansible.builtin.shell: |
+        spire-server bundle show \
+          -socketPath /tmp/spire-server/private/api.sock \
+          > /var/www/html/.well-known/spire-bundle.pem
+      changed_when: true
+
+    - name: Deploy SPIRE bundle httpd config
+      ansible.builtin.copy:
+        dest: /etc/httpd/conf.d/spire-bundle.conf
+        mode: "0644"
+        content: |
+          Alias "/.well-known/spire-bundle.pem" "/var/www/html/.well-known/spire-bundle.pem"
+          <Location "/.well-known/spire-bundle.pem">
+              Require all granted
+              Header set Content-Type "application/x-pem-file"
           </Location>
       notify: reload httpd
 
