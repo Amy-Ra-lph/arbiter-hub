@@ -260,6 +260,7 @@
         state: absent
       loop:
         - keys
+        - agent-data.json
       when: _bootstrap_updated.changed
 
     - name: Recreate agent keys directory after wipe
