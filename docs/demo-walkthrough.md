@@ -1,11 +1,39 @@
 # Arbiter Hub — Demo Walkthrough
 
-**For:** lvrabec, Mubeen, demo attendees
-**4-node topology:**
+**For:** lvrabec, Mubeen, demo attendees, TMMs
+
+## Quick Start — Persistent Demo Cluster (Dec 2026)
+
+| Role | Hostname | IP |
+|------|----------|-----|
+| IDM (identity + SPIRE server) | idm.arbiter.demo | 10.0.198.108 |
+| Hub (API + UI + EDA) | hub.arbiter.demo | 10.0.198.15 |
+| Agent (Keylime + Falco + SPIRE) | agent.arbiter.demo | 10.0.198.239 |
+
+```bash
+# SSH (all nodes)
+ssh -i ~/.ssh/idm_ci_key root@10.0.198.108   # IDM
+ssh -i ~/.ssh/idm_ci_key root@10.0.198.15     # Hub
+ssh -i ~/.ssh/idm_ci_key root@10.0.198.239    # Agent
+
+# /etc/hosts (add to your laptop)
+10.0.198.108  idm.arbiter.demo
+10.0.198.15   hub.arbiter.demo
+10.0.198.239  agent.arbiter.demo
+```
+
+**Expires:** ~2027-01-06 | **API:** 127.0.0.1:8400 (nginx proxies HTTPS)
+**Status:** Keylime E2E PASS, SPIRE healthy, SSH hardened
+
+---
+
+**4-node topology** (image mode / full deployment):
 - **IDM:** `idm.arbiter.demo` — IPA + ahdapa + akamu (identity plane)
 - **HUB:** `hub.arbiter.demo` — Arbiter Hub API/UI + enforcement-mcp + EDA + SPIRE Server (decision plane)
 - **SIGNING:** `signing.arbiter.demo` — Keylime verifier/registrar + cosign + registry (trust anchor plane)
 - **AGENT:** `agent.arbiter.demo` — OpenShell + linux-mcp-server + Falco + Keylime agent + SPIRE Agent (workload plane)
+
+**3-node topology** (persistent demo / IdM-CI): IDM absorbs SIGNING role (Keylime verifier + registrar on IdM node). No separate signing node.
 
 ## Prerequisites
 
