@@ -58,9 +58,9 @@ class LocalAuthProvider:
             "sub": principal,
             "iat": now,
             "exp": now + LOCAL_TOKEN_TTL,
-            "roles": [Role.OPERATOR],
+            "roles": [Role.ADMIN],
             "actor_type": "user",
-            "scope": "openid profile attestation-operator",
+            "scope": "openid profile attestation-admin",
         }
         token = pyjwt.encode(claims, self._signing_key, algorithm=LOCAL_ALGORITHM)
         return {
