@@ -83,11 +83,11 @@ async def lifespan(app: FastAPI):
             ),
         )
     if settings.trustee_url:
-        from server.backends.mock_attestation import MockAttestationBackend
+        from server.backends.trustee import TrusteeBackend
 
         registry.register(
-            "mock_attestation",
-            MockAttestationBackend(
+            "trustee",
+            TrusteeBackend(
                 trustee_url=settings.trustee_url,
                 ca_cert=settings.trustee_ca_cert,
             ),

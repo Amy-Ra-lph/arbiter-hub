@@ -16,6 +16,7 @@ from .client import HubAPIError, HubClient
 from .commands import enroll as enroll_cmd
 from .commands import generate_env as generate_env_cmd
 from .commands import list_cmd
+from .commands import quick_enroll as quick_enroll_cmd
 from .commands import revoke as revoke_cmd
 from .commands import status as status_cmd
 from .config import AppConfig, ConfigError, load_config
@@ -202,6 +203,81 @@ def workload_enroll(
         click.echo(json.dumps(result, indent=2))
         return
     enroll_cmd.render(result, name, principal, Console())
+
+
+@workload.command("quick-enroll")
+@common_options
+@click.option("--name", required=True, help="Display name for the workload")
+@click.option("--principal", default=None, help="IPA principal (default: service/<name>@<realm>)")
+@click.option("--type", "workload_type", default=None, help="Workload type")
+@click.option("--backends", "backends", default=None, help="Override auto-detect: comma-separated backend list")
+@click.pass_context
+def workload_quick_enroll(
+    ctx, config_path, json_output, verify, name, principal,
+    workload_type, backends,
+):
+    """Auto-detect healthy backends and enroll a workload in one step."""
+    try:
+        cfg, as_json, do_verify = _effective(ctx, config_path, json_output, verify)
+        principal = principal or enroll_cmd.derive_principal(name, cfg.defaults.realm)
+        workload_type = workload_type or cfg.defaults.workload_type
+        backend_override = (
+            [part.strip() for part in backends.split(",") if part.strip()]
+            if backends
+            else None
+        )
+        idm_password = None
+        if cfg.idm is not None:
+            if cfg.idm.auth_method != "password":
+                raise IPAError(
+                    "keytab authentication is not supported by the IPA session provider "
+                    "(P2); set [idm] auth_method = \"password\""
+                )
+            idm_password = os.environ.get("ARBITER_IDM_ADMIN_PASSWORD") or click.prompt(
+                f"IPA password for {cfg.idm.admin_user}@{cfg.idm.realm}", hide_input=True
+            )
+
+        with _hub_client(cfg, do_verify) as client:
+
+            async def flow():
+                ipa_client = None
+                ipa_http = None
+                if cfg.idm is not None:
+                    ipa_client = IPAClient(cfg.idm.url, verify=do_verify)
+                    ipa_http = httpx.AsyncClient(verify=do_verify)
+                    await ipa_client.login(ipa_http, cfg.idm.admin_user, idm_password)
+                return await quick_enroll_cmd.detect_and_enroll(
+                    client,
+                    name,
+                    principal,
+                    workload_type,
+                    backend_override,
+                    ipa_client=ipa_client,
+                    http=ipa_http,
+                )
+
+            result = asyncio.run(flow())
+    except HubAPIError as exc:
+        if exc.status_code == 409:
+            click.echo(f"⚠ Already enrolled: {name}")
+            click.echo(f"  {exc}")
+            ctx.exit(0)
+            return
+        _fail(ctx, exc)
+        return
+    except HANDLED_ERRORS as exc:
+        _fail(ctx, exc)
+        return
+
+    if "error" in result:
+        click.echo(f"Error: {result['error']}", err=True)
+        ctx.exit(1)
+        return
+
+    if as_json:
+        click.echo(json.dumps(result, indent=2))
+        return
+    quick_enroll_cmd.render(result, name, principal, Console())
 
 
 @workload.command("revoke")

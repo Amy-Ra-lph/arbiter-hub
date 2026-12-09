@@ -1,0 +1,15 @@
+[Unit]
+Description=Trustee KBS — CVM attestation service (Confidential Containers)
+After=network-online.target
+
+[Container]
+Image=localhost/arbiter-hub-trustee:latest
+PublishPort=127.0.0.1:8085:8085
+Network=arbiter-hub.network
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=60
+
+[Install]
+WantedBy=default.target
