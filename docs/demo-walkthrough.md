@@ -430,21 +430,48 @@ Every action recorded: create, attest, state transition, remediation, webhook de
 
 ---
 
-## Stage 11: Web UI
+## Stage 11: Web UIs
+
+The demo exposes four web interfaces. All require SSH tunneling from your workstation.
 
 ### SSH tunnel for browser access
 ```bash
-ssh -L 8443:<HUB_IP>:8443 root@<HUB>
+ssh -L 8443:<HUB_IP>:8443 -L 443:<IDM_IP>:443 root@<HUB>
 ```
 
-Open: https://localhost:8443
+### Arbiter Hub UI
+**URL:** https://localhost:8443
 
-Login with IPA credentials. The UI shows:
+Login with IPA credentials (OIDC authorization code + PKCE flow via ahdapa). The UI shows:
 - Dashboard with workload health overview
 - Per-workload attestation history and state machine
 - Backend status (Keylime, cosign, etc.)
 - Audit log viewer
 - Policy management
+
+### ahdapa Admin UI (OAuth2/OIDC Console)
+**URL:** https://localhost/idp/ui/admin/
+
+OAuth2/OIDC administration — separate from FreeIPA identity management:
+- **Scopes:** `/idp/ui/admin/scopes` — view/create/edit OAuth2 scopes
+- **Clients:** `/idp/ui/admin/clients` — registered OIDC clients
+- **Tokens:** token introspection and management
+
+Requires admin account with `scopes:read` / `scopes:write` permissions.
+
+### FreeIPA Web UI (Classic)
+**URL:** https://localhost/ipa/ui
+
+The traditional Dojo-based IPA management UI — users, hosts, services, HBAC rules, sudo rules, DNS, certificates. Ships with `freeipa-server`.
+
+### FreeIPA Modern UI (Optional)
+**URL:** https://localhost/ipa/modern-ui
+
+React/PatternFly 6 replacement for the classic UI. Requires the `freeipa-webui` RPM:
+```bash
+dnf install -y freeipa-webui && systemctl restart httpd
+```
+Not installed by default in the demo image.
 
 ---
 

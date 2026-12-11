@@ -22,7 +22,8 @@ Arbiter Hub is a federation attestation hub for heterogeneous workload trust. It
            │                                             │ Falco webhook, MCP
 ┌──────────▼──────────── IDM ──────────┐   ┌────────────▼──────────── AGENT ──┐
 │ FreeIPA: KDC, LDAP, CA, DNS          │   │ keylime_agent :9002 + swtpm      │
-│ ahdapa OIDC :443/idp (Unix socket)   │   │ falco-modern-bpf :8765           │
+│ ahdapa OIDC :443/idp (Unix socket)   │
+│   └─ admin UI: /idp/ui/admin/        │   │ falco-modern-bpf :8765           │
 │ keylime_verifier :8881 (mTLS)        │   │ spire-agent (workload API socket)│
 │ keylime_registrar :8890/:8891        │   │ enforcement-mcp :8900            │
 │ httpd :443 (TLS termination)         │   │ linux-mcp-server :8000           │
