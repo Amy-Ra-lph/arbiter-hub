@@ -1,0 +1,21 @@
+:_mod-docs-content-type: ASSEMBLY
+
+[id="deploying-arbiter-hub"]
+= Deploying Arbiter Hub
+
+[role="_abstract"]
+Deploy and operate a standalone Arbiter Hub attestation control plane. Covers the Hub architecture and state machine, deployment as a bootc image or as Quadlet-managed containers, command-line management with `arbiter-hub-ctl`, access to the web interface, and troubleshooting.
+
+include::../modules/standalone/arbiter-hub-overview.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/standalone/prerequisites-for-arbiter-hub.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/standalone/deploying-arbiter-hub-on-bootc.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/standalone/deploying-arbiter-hub-in-containers.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/standalone/configuring-arbiter-hub-ctl.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/standalone/accessing-arbiter-hub-web-interface.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/standalone/troubleshooting-arbiter-hub-deployment.adoc[leveloffset=+1,toc="no"]

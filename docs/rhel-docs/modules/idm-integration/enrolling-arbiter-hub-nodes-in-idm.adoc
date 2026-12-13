@@ -1,0 +1,196 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="enrolling-arbiter-hub-nodes-in-idm"]
+= Enroll Arbiter Hub nodes in RHEL Identity Management
+
+[role="_abstract"]
+Enroll an Arbiter Hub node as a client of an existing RHEL Identity Management (IdM) server. Enrollment configures Kerberos authentication, requests the TLS certificate, registers the OIDC client, and creates the RBAC roles that Arbiter Hub uses for authorization.
+
+The bootc firstboot service performs these steps automatically during initial deployment. Use this procedure when deploying in containers manually or when re-running enrollment on an existing node.
+
+.Prerequisites
+
+* An existing IdM server is deployed and reachable from the Hub node. See the IdM documentation for server installation.
+* You have the IdM `admin` password.
+* The Hub node uses a fully qualified domain name resolvable in the IdM DNS zone, or DNS is otherwise configured for the domain.
+* The `ipa-client-install` utility is available on the Hub node.
+* The following firewall ports are open between the Hub node and the IdM server: 443/TCP, 88/TCP, 464/TCP, and 53/TCP.
+
+.Procedure
+
+. Set the enrollment variables from the server configuration at `/etc/arbiter/server.env`:
++
+[subs="+quotes"]
+----
+IPA_SERVER=_<idm.example.com>_
+IPA_DOMAIN=_<example.com>_
+IPA_ADMIN_PASSWORD=_<your_ipa_admin_password>_
+----
++
+Replace `_<idm.example.com>_` with the FQDN of your IdM server, `_<example.com>_` with your IdM DNS domain, and `_<your_ipa_admin_password>_` with the IdM admin password.
+
+. Enroll the Hub node as an IdM client:
++
+[subs="+quotes"]
+----
+# *ipa-client-install \
+    --server=_<idm.example.com>_ \
+    --domain=_<example.com>_ \
+    --hostname=_<hub.example.com>_ \
+    --principal=admin \
+    --password=_<your_ipa_admin_password>_ \
+    --mkhomedir \
+    --no-ntp \
+    --unattended*
+----
++
+When `/etc/ipa/default.conf` already exists on the node, the client is already enrolled and you can skip this step.
+
+. Obtain a Kerberos ticket for the IdM admin user:
++
+[subs="+quotes"]
+----
+# *echo "_<your_ipa_admin_password>_" | kinit admin*
+----
+
+. Create the `HTTP` service principal for the Hub node:
++
+[subs="+quotes"]
+----
+# *ipa service-add HTTP/_<hub.example.com>_*
+----
++
+When the service already exists, the command reports an error and you can continue.
+
+. Retrieve the service keytab for SPNEGO authentication:
++
+[subs="+quotes"]
+----
+# *ipa-getkeytab -s _<idm.example.com>_ -p HTTP/_<hub.example.com>_ -k /etc/arbiter/http.keytab*
+----
++
+This keytab is the credential the Hub API uses to validate Kerberos tickets. See xref:configuring-spnego-authentication[Configure SPNEGO authentication].
+
+. Restrict the permissions on the keytab:
++
+[subs="+quotes"]
+----
+# *chmod 640 /etc/arbiter/http.keytab*
+----
+
+. Register the OIDC client with the ahdapa identity provider on the IdM server:
++
+[subs="+quotes"]
+----
+# *curl -sk -X POST "https://_<idm.example.com>_/idp/api/admin/clients" \
+    -H "Content-Type: application/json" \
+    -d '{
+      "client_id": "arbiter-hub",
+      "client_secret": "_<oidc_client_secret>_",
+      "client_name": "Arbiter Hub",
+      "redirect_uris": ["https://_<hub.example.com>_:8080/callback"],
+      "grant_types": ["authorization_code", "client_credentials"],
+      "scopes": ["openid", "profile"]
+    }'*
+----
++
+Replace `_<oidc_client_secret>_` with a secret you generate, for example with `openssl rand -base64 32`.
++
+[NOTE]
+====
+When the IdM server does not have ahdapa installed, this step fails. SPNEGO and password authentication still function without the OIDC client. See xref:troubleshooting-idm-integration[Troubleshooting IdM integration].
+====
+
+. Create the RBAC roles and privileges in IdM:
++
+[subs="+quotes"]
+----
+# *ipa role-add attestation-admin --desc="Arbiter Hub: attestation-admin"*
+# *ipa role-add attestation-reader --desc="Arbiter Hub: attestation-reader"*
+# *ipa role-add policy-editor --desc="Arbiter Hub: policy-editor"*
+# *ipa privilege-add arbiter-attestation --desc="Arbiter attestation operations"*
+# *ipa privilege-add arbiter-policy --desc="Arbiter policy management"*
+----
+
+. Redact the IdM admin password from the server configuration file after enrollment completes:
++
+[subs="+quotes"]
+----
+# *sed -i 's/\(IPA_ADMIN_PASSWORD\s*=\s*\).*/\1<REDACTED>/' /etc/arbiter/server.env*
+# *chmod 600 /etc/arbiter/server.env*
+----
++
+[IMPORTANT]
+====
+The IdM admin password grants full control of the IdM domain. Remove it from the configuration file after enrollment so it is not readable by services running on the Hub node.
+====
+
+. Optional: for multi-server deployments, register the DNS SRV record for replication discovery:
++
+[subs="+quotes"]
+----
+# *ipa dnsrecord-add _<example.com>_ _arbiter-repl._tcp \
+    --srv-priority=0 --srv-weight=100 --srv-port=8410 \
+    --srv-target="_<hub.example.com>_."*
+----
++
+This step requires that IdM manages DNS for the domain.
+
+.Verification
+
+* Verify that the client is enrolled:
++
+[subs="+quotes"]
+----
+# *ipa-client-install --check*
+----
++
+The command reports that the client is already configured.
+
+* Verify that the Kerberos ticket is valid:
++
+[subs="+quotes"]
+----
+# *klist*
+----
++
+The output lists a ticket for `admin@_<EXAMPLE.COM>_`.
+
+* Verify that the keytab exists and has restrictive permissions:
++
+[subs="+quotes"]
+----
+# *ls -l /etc/arbiter/http.keytab*
+----
++
+The permissions must be `-rw-r-----`.
+
+* Verify that the `HTTP` service exists in IdM:
++
+[subs="+quotes"]
+----
+# *ipa service-show HTTP/_<hub.example.com>_*
+----
+
+* Verify that the RBAC roles exist:
++
+[subs="+quotes"]
+----
+# *ipa role-find --sizelimit=0 | grep attestation*
+----
+
+* Verify the OIDC registration on the IdM server:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<idm.example.com>_/idp/.well-known/openid-configuration*
+----
++
+The response must return the provider discovery document.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:idm-integration-for-arbiter-hub-overview[RHEL Identity Management integration for Arbiter Hub]
+* xref:configuring-spnego-authentication[Configure SPNEGO authentication]
+* xref:managing-certificate-lifecycle-with-certmonger[Manage certificate lifecycle with certmonger]
+* xref:troubleshooting-idm-integration[Troubleshooting IdM integration]

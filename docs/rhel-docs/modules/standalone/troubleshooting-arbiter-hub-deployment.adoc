@@ -1,0 +1,64 @@
+:_mod-docs-content-type: REFERENCE
+
+[id="troubleshooting-arbiter-hub-deployment"]
+= Troubleshooting Arbiter Hub deployment
+
+[role="_abstract"]
+Lists common deployment failure symptoms for Arbiter Hub with their causes and resolutions. Covers bootc firstboot, Quadlet containers, database migrations, nginx, certmonger, and SELinux.
+
+.Prerequisites
+
+* Root access to the Hub node.
+* Familiarity with `journalctl`, `systemctl`, and `podman` for reading service state.
+
+[cols="2,3,4"]
+|===
+|Symptom |Possible cause |Solution
+
+|Firstboot does not complete on a bootc deployment
+|The `arbiter-server-firstboot` service failed during IdM enrollment, certificate issuance, or container startup
+|Check `# *journalctl -u arbiter-server-firstboot -f*`. Firstboot is complete when the log shows `Arbiter Server firstboot complete`.
+
+|A Hub container does not start
+|The Quadlet-generated systemd service failed, or the image cannot be pulled
+|Check `# *systemctl status arbiter-hub-_<api>_*` for the service state and `# *podman logs arbiter-hub-_<api>_*` for container output.
+
+|Database migrations fail with a connection error
+|The `alembic upgrade head` run cannot resolve or reach the database container
+|Resolve the database container IP directly: `# *podman inspect arbiter-hub-db --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'*`. If the inspect output is empty, the database container did not start; check its logs first.
+
+|Quadlet units show start-limit failures at first boot
+|The units start before firstboot creates the Podman secrets they reference
+|The shipped Quadlet units set `StartLimitIntervalSec=0` to disable the start limit and retry until the secret exists. If a unit was modified, restore that setting or run `# *systemctl reset-failed arbiter-hub-_<unit>_` before restarting.
+
+|nginx returns HTTP 502 for the API or the web interface
+|The API container on port 8400 or the UI container on port 8080 is not healthy
+|Verify the API with `$ *curl -s http://localhost:8400/health*`. Verify the UI with `$ *curl -s http://localhost:8080/*`. Restart the failing container with `# *systemctl restart arbiter-hub-_<unit>_`.
+
+|certmonger is not tracking the TLS certificate
+|The certificate request failed because the IdM CA is unreachable or the principal is wrong
+|Check `# *ipa-getcert list -f /etc/pki/arbiter/server.crt*`. The `status` field must show `MONITORING`.
+
+|nginx cannot proxy to the containers and the audit log shows AVC denials for `httpd_t`
+|SELinux blocks the nginx to container network connections
+|Allow the connections with `# *setsebool -P httpd_can_network_connect on*`.
+
+|The Key Broker Service (KBS) container starts but the API reports secret errors
+|Volume relabeling or SELinux denials affect the KBS data volume
+|The KBS container runs in the stock `container_t` domain and both volumes mount with the `:Z` relabel option. Check `# *podman logs arbiter-hub-kbs*` and the SELinux audit log for denials against the KBS.
+
+|System services behave erratically on the bootc image, for example units are not visible to systemd
+|The `dbus-broker` backend hits its inotify watch limit during firstboot
+|Switch the system to `dbus-daemon` by removing `dbus-broker` and installing `dbus-daemon`, then reboot.
+
+|Enrollment tokens are missing after firstboot
+|Firstboot did not reach the token generation step
+|Tokens are written to `/etc/arbiter/enrollment-tokens/`. If the directory is empty, inspect the firstboot log for the failure that stopped execution before token generation.
+|===
+
+[role="_additional-resources"]
+.Additional resources
+* xref:deploying-arbiter-hub-on-bootc[Deploying Arbiter Hub as a bootc image]
+* xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers]
+* xref:troubleshooting-attestation-backends[Troubleshooting attestation backends]
+* xref:troubleshooting-idm-integration[Troubleshooting IdM integration]

@@ -1,0 +1,84 @@
+:_mod-docs-content-type: REFERENCE
+
+[id="prerequisites-for-arbiter-hub"]
+= Prerequisites for Arbiter Hub
+
+[role="_abstract"]
+Lists the software, network, and environment requirements for deploying Arbiter Hub, whether as a bootc image or as Quadlet-managed containers on an existing Red Hat Enterprise Linux (RHEL) host.
+
+.Prerequisites
+
+* A RHEL 10 or later system with root access for the Hub node.
+* An existing RHEL Identity Management (IdM) server that is reachable from the Hub node, with the IdM `admin` password available.
+* Network access to `quay.io` to pull container images.
+
+== Software requirements
+
+[cols="1,1,3"]
+|===
+|Component |Minimum version |Purpose
+
+|Python |3.12 |API server runtime and tooling
+|Node.js |22 |Building the React web interface
+|PostgreSQL |16 |Shared state database for the Hub API
+|Podman |5.0 |Container runtime for Quadlet units
+|nginx |Any supported RHEL version |TLS termination and reverse proxy
+|certmonger |Any supported RHEL version |TLS certificate lifecycle management
+|freeipa-client |Any supported RHEL version |IdM enrollment of the Hub node
+|keylime-verifier |Any supported RHEL version |Trusted Platform Module (TPM) attestation
+|keylime-registrar |Any supported RHEL version |Attestation agent registration
+|tpm2-tools |Any supported RHEL version |TPM 2.0 command-line utilities
+|cosign |2.4 |Container image signing and verification
+|ansible-rulebook |Any supported RHEL version |Event-Driven Ansible (EDA) remediation controller
+|cloud-init |Any supported RHEL version |Configuration injection at first boot
+|===
+
+Packages are available from the RHEL Base and AppStream repositories. The cosign binary is installed to `/usr/local/bin/cosign`.
+
+== Bootc image build requirements
+
+Building a bootc disk image additionally requires:
+
+* The `bootc-image-builder` container image: `quay.io/centos-bootc/bootc-image-builder:latest`.
+* A hypervisor that supports QEMU/KVM virtual machines for deploying the resulting qcow2 image.
+* A TPM 2.0 device on the target system, or `swtpm` for a virtual TPM on virtual machines.
+
+== Network requirements
+
+The Hub services listen on the following ports:
+
+[cols="1,1,3"]
+|===
+|Port |Protocol |Purpose
+
+|443 |TCP |nginx TLS termination for the web interface and API
+|8080 |TCP |Web interface container (bound to localhost, proxied by nginx)
+|8400 |TCP |Hub API (bound to localhost, proxied by nginx)
+|8401 |TCP |MCP tools server (bound to localhost, proxied by nginx)
+|5001 |TCP |EDA webhook receiver
+|===
+
+Open the external ports in the firewall:
+
+[subs="+quotes"]
+----
+# *firewall-cmd --permanent --add-service=https*
+# *firewall-cmd --permanent --add-port=8080/tcp*
+# *firewall-cmd --reload*
+----
+
+== Container images
+
+The deployment uses the following images from `quay.io`:
+
+* `quay.io/rhel-security/arbiter-hub-api:latest`
+* `quay.io/rhel-security/arbiter-hub-ui:latest`
+* `quay.io/rhel-security/arbiter-hub-kbs:latest`
+* `quay.io/rhel-security/arbiter-hub-mcp:latest`
+* `quay.io/sclorg/postgresql-16-c9s:latest` (database)
+
+[role="_additional-resources"]
+.Additional resources
+* xref:arbiter-hub-overview[Arbiter Hub overview]
+* xref:deploying-arbiter-hub-on-bootc[Deploying Arbiter Hub as a bootc image]
+* xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers]

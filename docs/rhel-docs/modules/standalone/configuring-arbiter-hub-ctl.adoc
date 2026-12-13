@@ -1,0 +1,125 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="configuring-arbiter-hub-ctl"]
+= Configure and use arbiter-hub-ctl
+
+[role="_abstract"]
+Set up the `arbiter-hub-ctl` command-line tool to manage Arbiter Hub workloads from an administrator workstation. The tool authenticates against the Hub OpenID Connect (OIDC) identity provider and supports health checks, workload enrollment, listing, and revocation.
+
+.Prerequisites
+
+* Arbiter Hub is deployed and the Hub API is reachable. See xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* Python 3.12 or later is installed on the workstation.
+* An OIDC client is registered for `arbiter-hub-ctl` with the Hub identity provider. Record the client ID, client secret, and issuer URL.
+* For workload enrollment through RHEL Identity Management (IdM), the IdM admin password is available.
+
+.Procedure
+
+. Install `arbiter-hub-ctl` from the Arbiter Hub repository checkout:
++
+[subs="+quotes"]
+----
+$ *git clone https://github.com/Amy-Ra-lph/arbiter-hub.git*
+$ *pip install ./arbiter-hub/arbiter-hub-ctl*
+----
+
+. Create the configuration file at `~/.config/arbiter-hub/config.toml`. The tool also reads `/etc/arbiter-hub/config.toml`, the path in the `ARBITER_HUB_CONFIG` environment variable, or a path passed with `--config`:
++
+[subs="+quotes"]
+----
+[hub]
+url = "https://_<hub.example.com>_"
+
+[auth]
+idp_url = "https://_<idp.example.com>_"
+client_id = "_<arbiter-hub-ctl>_"
+client_secret_file = "_</etc/arbiter-hub/client-secret>_"
+
+[defaults]
+workload_type = "agentic"
+backend_types = ["keylime", "falco"]
+stale_ttl = 3600
+realm = "_<EXAMPLE.COM>_"
+
+[idm]
+url = "https://_<idp.example.com>_"
+realm = "_<EXAMPLE.COM>_"
+auth_method = "password"
+admin_user = "admin"
+----
++
+Replace `_<hub.example.com>_` with the Hub API host name. Replace the `[auth]` values with the OIDC client registration. Replace `_<EXAMPLE.COM>_` and the IdM URL with the IdM realm and server.
++
+[NOTE]
+====
+The `[auth]` section accepts either `client_secret` with the secret inline or `client_secret_file` with a path to a file that contains the secret. The `[idm]` section is optional; include it only when enrolling workloads that require IdM service principals.
+====
+
+. Verify connectivity and backend health:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl status*
+----
++
+The command exits with code `0` when the Hub and all attestation backends are healthy, and `1` when at least one backend reports a failure. Add `--json` for machine-readable output or `--verify` to enforce TLS certificate validation.
+
+. List enrolled workloads:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload list*
+$ *arbiter-hub-ctl workload list --state _<healthy>_ --count _<50>_*
+----
++
+The `--state` and `--type` options filter the output by workload state or workload type.
+
+. Enroll a new workload:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload enroll --name _<webserver01>_ --type _<agentic>_ --backends _<keylime,falco>_*
+----
++
+When an `[idm]` section is configured, the command prompts for the IdM admin password, or reads it from the `ARBITER_IDM_ADMIN_PASSWORD` environment variable.
++
+To auto-detect the backends that are currently healthy and enroll in one step, use the `quick-enroll` command instead:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload quick-enroll --name _<webserver01>_*
+----
+
+. Revoke a workload. Revocation is recorded in the audit trail and requires a justification:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload revoke --id _<workload-id>_ --justification "_<reason for revocation>_" --yes*
+----
+
+.Verification
+
+* Verify that `status` reports healthy backends and exits with code `0`:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl status; echo "exit: $?"*
+----
++
+[literal,subs="+quotes"]
+----
+exit: 0
+----
+
+* Verify that an enrolled workload appears in the workload list:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload list --state _<state>_*
+----
+
+[role="_additional-resources"]
+.Additional resources
+* xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers]
+* xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation]
+* xref:viewing-audit-trail[Viewing the audit trail]

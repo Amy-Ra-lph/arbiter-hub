@@ -1,0 +1,113 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="configuring-spnego-authentication"]
+= Configure SPNEGO authentication
+
+[role="_abstract"]
+Configure the Arbiter Hub API to authenticate users with Simple and Protected GSSAPI Negotiation Mechanism (SPNEGO) Kerberos tickets issued by RHEL Identity Management (IdM). SPNEGO requires no shared secrets: the API validates tickets against the keytab of its `HTTP` service principal.
+
+.Prerequisites
+
+* An existing IdM server is deployed and the Hub node is enrolled as an IdM client. See xref:enrolling-arbiter-hub-nodes-in-idm[Enroll Arbiter Hub nodes in RHEL Identity Management].
+* The service keytab exists at `/etc/arbiter/http.keytab` with mode `640`. See xref:enrolling-arbiter-hub-nodes-in-idm[Enroll Arbiter Hub nodes in RHEL Identity Management].
+* The Hub API container is managed by a Quadlet unit at `/etc/containers/systemd/arbiter-hub-api.container`.
+* The `python3-gssapi` package is installed inside the API container image.
+
+.Procedure
+
+. Set the SPNEGO environment variables in the Quadlet configuration drop-in for the API container. Create or edit `/etc/containers/systemd/arbiter-hub-api.container.d/config.conf`:
++
+[subs="+quotes"]
+----
+[Container]
+Environment=ARBITER_SPNEGO_ENABLED=true
+Environment=ARBITER_SPNEGO_KEYTAB=/etc/arbiter/http.keytab
+Environment=ARBITER_SPNEGO_PRINCIPAL=HTTP/_<hub.example.com>_
+----
++
+Replace `_<hub.example.com>_` with the FQDN of the Hub node.
+
+. Mount the keytab into the API container read-only. Add the volume entry to the same drop-in file:
++
+[subs="+quotes"]
+----
+[Container]
+Volume=/etc/arbiter/http.keytab:/etc/arbiter/http.keytab:ro,Z
+----
+
+. Reload the systemd manager and restart the API container:
++
+[subs="+quotes"]
+----
+# *systemctl daemon-reload*
+# *systemctl restart arbiter-hub-api*
+----
+
+. Obtain a Kerberos ticket on a client machine enrolled in the same IdM domain:
++
+[subs="+quotes"]
+----
+$ *kinit _<username>_*
+----
+
+. Test SPNEGO authentication through nginx. The nginx reverse proxy strips the `/api/` prefix, so the negotiate endpoint for the API path `/auth/negotiate` is `/api/auth/negotiate`:
++
+[subs="+quotes"]
+----
+$ *curl --negotiate -u : -X POST https://_<hub.example.com>_/api/auth/negotiate*
+----
++
+A successful request returns a JSON response that contains a bearer token issued for the authenticated Kerberos principal.
+
+. Confirm the caller identity by using the issued token:
++
+[subs="+quotes"]
+----
+$ *curl -s -H "Authorization: Bearer _<token>_" \
+    https://_<hub.example.com>_/api/auth/whoami*
+----
++
+The response contains the `principal`, `roles`, and `actor_type` fields for the authenticated user.
+
++
+[NOTE]
+====
+Arbiter Hub uses an authentication cascade. When a request does not carry a Kerberos ticket, the API accepts an OIDC bearer token from ahdapa and, when enabled, the local service account password as a fallback. SPNEGO does not replace these methods; it is the preferred first choice.
+====
+
+.Verification
+
+* Verify that the API container runs with the SPNEGO environment:
++
+[subs="+quotes"]
+----
+# *podman exec arbiter-hub-api env | grep ARBITER_SPNEGO*
+----
++
+The output must show `ARBITER_SPNEGO_ENABLED=true`, the keytab path, and the service principal.
+
+* Verify that the keytab is mounted inside the container:
++
+[subs="+quotes"]
+----
+# *podman exec arbiter-hub-api ls -l /etc/arbiter/http.keytab*
+----
++
+The permissions must be `-rw-r-----` and the mount must be read-only.
+
+* Verify that the negotiate endpoint is enabled:
++
+[subs="+quotes"]
+----
+$ *curl -s -o /dev/null -w "%{http_code}" -X POST \
+    https://_<hub.example.com>_/api/auth/negotiate*
+----
++
+The response code must be `401` with a `WWW-Authenticate: Negotiate` header. A `404` code means SPNEGO is not enabled in the API configuration.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:idm-integration-for-arbiter-hub-overview[RHEL Identity Management integration for Arbiter Hub]
+* xref:enrolling-arbiter-hub-nodes-in-idm[Enroll Arbiter Hub nodes in RHEL Identity Management]
+* xref:accessing-arbiter-hub-web-interface[Access the Arbiter Hub web interface]
+* xref:troubleshooting-idm-integration[Troubleshooting IdM integration]

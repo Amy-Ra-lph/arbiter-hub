@@ -1,0 +1,85 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="viewing-audit-trail"]
+= Viewing the audit trail
+
+[role="_abstract"]
+Every state transition, policy change, workload registration, revocation, and secret access in Arbiter Hub is written to an immutable audit log. Query the log through the REST API, browse it in the web interface, or export it as a CSV file for analysis.
+
+.Prerequisites
+
+* Arbiter Hub is deployed and the Hub API is reachable. See xref:deploying-arbiter-hub-on-bootc[Deploying Arbiter Hub as a bootc image] or xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* You have an authentication token with the `read_audit` permission. The `attestation-admin`, `attestation-reader`, and agent identities carry this permission.
+* The `curl` utility is installed on your administration workstation.
+
+.Procedure
+
+. Query the audit log:
++
+[subs="+quotes"]
+----
+$ *curl -s -H "Authorization: Bearer _<token>_" \
+    "https://_<hub.example.com>_/api/audit?startIndex=1&count=25"*
+----
++
+Replace `_<hub.example.com>_` with the fully qualified domain name of your Arbiter Hub node and `_<token>_` with your authentication token. The response is paginated and ordered by creation time, newest first:
++
+[literal,subs="+quotes"]
+----
+{
+  "items": [
+    {
+      "id": "8c1d...",
+      "actor": "admin@EXAMPLE.COM",
+      "actor_type": "admin",
+      "action": "state_transition",
+      "target_type": "workload",
+      "target_id": "3f2a...",
+      "detail": {
+        "from": "attesting",
+        "to": "healthy",
+        "justification": null
+      },
+      "created_at": "2026-12-13T10:15:00Z"
+    }
+  ],
+  "total": 1,
+  "startIndex": 1,
+  "count": 25
+}
+----
+
+. Filter the log by actor or action. Combine the `actor` and `action` query parameters to narrow the result:
++
+[subs="+quotes"]
+----
+$ *curl -s -H "Authorization: Bearer _<token>_" \
+    "https://_<hub.example.com>_/api/audit?action=kbs_release_secret"*
+----
++
+Useful actions include `state_transition`, `register_workload`, `update_workload`, `delete_workload`, `kbs_store_secret`, and `kbs_release_secret`. Increase `count` up to 100 to fetch larger pages.
+
+. Optional: review the audit log in the web interface. Navigate to `https://_<hub.example.com>_` and open the *Audit log* page. The page shows the same records as the API and refreshes on demand. See xref:accessing-arbiter-hub-web-interface[Accessing the Arbiter Hub web interface].
+
+. Optional: export the audit log as CSV. On the *Audit log* page, click *Export CSV*. The browser downloads an `audit-log.csv` file containing the currently displayed records. Cell values are escaped against formula injection before export, so values that begin with characters such as `=`, `+`, or `@` cannot execute as spreadsheet formulas.
+
+.Verification
+
+* Verify that a recent operation appears in the log. Revoke or update a workload as in xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation], then query the audit log for the `state_transition` action:
++
+[subs="+quotes"]
+----
+$ *curl -s -H "Authorization: Bearer _<token>_" \
+    "https://_<hub.example.com>_/api/audit?action=state_transition&count=5"*
+----
++
+The most recent entry must reference the workload you changed.
+
+* Verify that secret access is logged. Retrieve a KBS secret as in xref:configuring-secret-release-gating[Configuring secret release gating], then query the audit log for the `kbs_release_secret` action.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:workload-lifecycle-state-machine[Workload lifecycle state machine]
+* xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation]
+* xref:configuring-secret-release-gating[Configuring secret release gating]
+* xref:accessing-arbiter-hub-web-interface[Accessing the Arbiter Hub web interface]

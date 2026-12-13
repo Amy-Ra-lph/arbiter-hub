@@ -1,0 +1,126 @@
+:_mod-docs-content-type: REFERENCE
+
+[id="troubleshooting-idm-integration"]
+= Troubleshooting IdM integration
+
+[role="_abstract"]
+Diagnostic reference for problems that occur when integrating Arbiter Hub with RHEL Identity Management (IdM), covering client enrollment, SPNEGO authentication, certificate lifecycle, OIDC client registration, and RBAC role creation.
+
+.Prerequisites
+
+* The Hub node runs either the bootc deployment described in xref:deploying-arbiter-hub-on-bootc[Deploy Arbiter Hub as a bootc image] or the container deployment described in xref:deploying-arbiter-hub-in-containers[Deploy Arbiter Hub in containers].
+* You have root access to the Hub node and the IdM admin password.
+
+== First diagnostic steps
+
+When a deployment problem is suspected, always start with the firstboot service log, which contains every enrollment step in order:
+
+[subs="+quotes"]
+----
+# *journalctl -u arbiter-server-firstboot -f*
+----
+
+The log file at `/var/log/arbiter-server-firstboot.log` holds the complete output from the last run.
+
+== Client enrollment failures
+
+[cols="3,4,4"]
+|===
+|Symptom |Probable cause |Resolution
+
+|`ipa-client-install` fails with a DNS resolution error
+|The Hub node cannot resolve the IdM server name or the IdM DNS zone
+|Verify the resolver configuration and SRV records: `dig _ldap._tcp._<example.com>_ SRV`. Point the node at the IdM DNS server or add the required records to the local zone.
+
+|`ipa-client-install` fails with a connection error
+|The IdM server is unreachable from the Hub node
+|Verify network reachability with `curl -sk https://_<idm.example.com>_` and confirm that a firewall does not block ports 443/TCP, 88/TCP, 464/TCP, and 53/TCP.
+
+|Enrollment reports that the password is rejected
+|The `IPA_ADMIN_PASSWORD` in `/etc/arbiter/server.env` is wrong, or the admin account is locked
+|Confirm the password with a manual `kinit admin` on the Hub node, correct the configuration file, and re-run enrollment.
+
+|The firstboot log ends before `Phase 1 complete`
+|Enrollment aborted because a required variable is unset
+|Verify that `IPA_SERVER`, `IPA_DOMAIN`, and `IPA_ADMIN_PASSWORD` are set in `/etc/arbiter/server.env` and re-run the firstboot service.
+|===
+
+== SPNEGO authentication failures
+
+[cols="3,4,4"]
+|===
+|Symptom |Probable cause |Resolution
+
+|`404` with `SPNEGO auth not enabled` from the negotiate endpoint
+|The `ARBITER_SPNEGO_ENABLED=true` variable is missing from the API container configuration
+|Add the variable to the Quadlet drop-in at `/etc/containers/systemd/arbiter-hub-api.container.d/config.conf`, run `systemctl daemon-reload`, and restart `arbiter-hub-api`. See xref:configuring-spnego-authentication[Configure SPNEGO authentication].
+
+|`503` with `SPNEGO configured but gssapi package not installed`
+|The API container image does not include the `python3-gssapi` package
+|Use an image that includes the gssapi bindings.
+
+|`401` with `SPNEGO validation failed`
+|The keytab is not found, the principal does not match, or the client ticket is expired
+|Confirm that `/etc/arbiter/http.keytab` exists and is mounted read-only into the container. Confirm that `ARBITER_SPNEGO_PRINCIPAL` matches the `HTTP/_<hub.example.com>_` principal in IdM with `ipa service-show`. On the client, run `klist` to confirm a valid ticket, then `kinit` again when the ticket is expired.
+
+|`401` with `WWW-Authenticate: Negotiate` on the first curl request
+|Expected SPNEGO challenge behavior
+|The first request without a ticket returns a challenge. Use `curl --negotiate -u :` so that curl answers the challenge with a Kerberos ticket.
+|===
+
+== Certificate lifecycle failures
+
+[cols="3,4,4"]
+|===
+|Symptom |Probable cause |Resolution
+
+|`ipa-getcert list` shows `CA_UNREACHABLE`
+|The Hub node cannot reach the IdM certificate authority, or the Kerberos ticket for enrollment expired
+|Run `kinit admin` to obtain a fresh ticket and verify that the IdM server is reachable on port 443/TCP. Re-run `ipa-getcert request` with the same arguments when the request is stuck.
+
+|`ipa-getcert list` shows status other than `MONITORING` after enrollment
+|The certificate request was submitted with a principal that does not exist in IdM
+|Confirm the service principal with `ipa service-show HTTP/_<hub.example.com>_`, stop tracking the failed request with `ipa-getcert stop-tracking`, and submit a corrected request. See xref:managing-certificate-lifecycle-with-certmonger[Manage certificate lifecycle with certmonger].
+
+|The browser reports a certificate error after renewal
+|nginx did not reload, so it still serves the replaced certificate
+|Run `systemctl reload nginx` and confirm the renewal hook `-C "systemctl reload nginx"` is present in the `ipa-getcert list` output for the certificate.
+|===
+
+== OIDC client registration failures
+
+[cols="3,4,4"]
+|===
+|Symptom |Probable cause |Resolution
+
+|The firstboot log reports `OIDC client may already exist` registration failure
+|The ahdapa identity provider is not installed on the IdM server
+|Install and configure ahdapa on the IdM server. Verify the provider is answering before you re-run registration: `curl -sk https://_<idm.example.com>_/idp/.well-known/openid-configuration`.
+
+|The web interface login loop fails with an invalid redirect URI
+|The registered redirect URI does not match the URL used to access the web interface
+|Register the exact externally visible redirect URI, for example `https://_<hub.example.com>_:8080/callback`, and access the web interface from the matching host name.
+|===
+
+== RBAC role creation failures
+
+[cols="3,4,4"]
+|===
+|Symptom |Probable cause |Resolution
+
+|The roles `attestation-admin`, `attestation-reader`, and `policy-editor` do not exist in IdM
+|The Kerberos ticket for the IdM admin user expired before the role creation step ran
+|Run `kinit admin` and create the roles with `ipa role-add` as described in xref:enrolling-arbiter-hub-nodes-in-idm[Enroll Arbiter Hub nodes in RHEL Identity Management].
+
+|Roles exist but users lack Hub access
+|IdM users are not members of the roles
+|Add the users to the appropriate role with `ipa role-add-member`.
+|===
+
+[role="_additional-resources"]
+.Additional resources
+* xref:idm-integration-for-arbiter-hub-overview[RHEL Identity Management integration for Arbiter Hub]
+* xref:enrolling-arbiter-hub-nodes-in-idm[Enroll Arbiter Hub nodes in RHEL Identity Management]
+* xref:configuring-spnego-authentication[Configure SPNEGO authentication]
+* xref:managing-certificate-lifecycle-with-certmonger[Manage certificate lifecycle with certmonger]
+* xref:troubleshooting-arbiter-hub-deployment[Troubleshooting Arbiter Hub deployment]

@@ -1,0 +1,57 @@
+:_mod-docs-content-type: CONCEPT
+
+[id="arbiter-hub-overview"]
+= Arbiter Hub overview
+
+[role="_abstract"]
+Arbiter Hub is a federation attestation hub that arbitrates trust decisions across multiple attestation backends through a unified API and a web management interface. The Hub tracks each workload through an eight-state lifecycle, enforces attestation policies, gates secret release on workload state, and records a complete audit trail.
+
+== What Arbiter Hub does
+Arbiter Hub consolidates trust signals from independent attestation systems into a single verdict per workload:
+
+* *Keylime*: remote attestation using a Trusted Platform Module (TPM) 2.0 device. The Hub queries a Keylime verifier and registrar over mutual TLS.
+* *cosign*: verification of container image signatures on workloads that run containerized software.
+* *Rekor*: an append-only transparency log that records attestation events for auditable history.
+* *Falco*: eBPF-based runtime monitoring. Falco alerts are delivered to the Hub through a webhook endpoint.
+* *Mock attestation backend*: a demo stub that stands in for future integration with a Key Broker Service (KBS) backed by Trustee.
+
+Each backend reports an attestation verdict to the Hub state machine. A workload is considered healthy only while all backends required by its policy pass verification and its attestation remains within the configured time-to-live.
+
+== The workload state machine
+
+Workloads move through eight states:
+
+[cols="1,3"]
+|===
+|State |Description
+
+|`registered` |The workload is known to the Hub but attestation has not started.
+|`attesting` |Attestation is in progress on one or more backends.
+|`healthy` |All required backends pass and the attestation is within its time-to-live.
+|`stale` |The time-to-live expired without a successful re-attestation.
+|`failed` |An attestation backend reported a failure.
+|`under_remediation` |An Event-Driven Ansible (EDA) remediation playbook is running against the workload.
+|`rotating` |Credential rotation is in progress.
+|`revoked` |Terminal state. A revoked workload must be re-registered to resume operation.
+|===
+
+State transitions trigger webhooks, are written to the audit log, and, when configured, create entries in the Rekor transparency log. The Key Broker Service gates secret release on workload state: only workloads in the `healthy` state can retrieve secrets.
+
+== Architecture
+
+The Hub runs as four container images deployed through Podman Quadlet systemd units:
+
+* *API server* (`arbiter-hub-api`): a FastAPI service on port 8400. The API is stateless and horizontally scalable; all shared state lives in PostgreSQL.
+* *Web interface* (`arbiter-hub-ui`): a React 18 and PatternFly 6 single-page application (SPA) served on port 8080.
+* *Key Broker Service* (`arbiter-hub-kbs`): stores and dispenses secrets. The KBS is reachable only on the internal container network.
+* *MCP tools server* (`arbiter-hub-mcp`): exposes read-only federation queries over the Model Context Protocol (MCP) on port 8401.
+
+An nginx reverse proxy terminates TLS on port 443 and routes requests to the API, UI, and MCP services. Authentication uses Kerberos SPNEGO through a RHEL Identity Management (IdM) keytab, with an OIDC or service-password fallback.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:prerequisites-for-arbiter-hub[Prerequisites for Arbiter Hub]
+* xref:deploying-arbiter-hub-on-bootc[Deploying Arbiter Hub as a bootc image]
+* xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers]
+* xref:attestation-backends-overview[Attestation backends overview]
+* xref:workload-lifecycle-state-machine[Workload lifecycle state machine]

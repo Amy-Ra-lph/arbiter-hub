@@ -1,0 +1,50 @@
+:_mod-docs-content-type: CONCEPT
+
+[id="idm-integration-for-arbiter-hub-overview"]
+= RHEL Identity Management integration for Arbiter Hub
+
+[role="_abstract"]
+Arbiter Hub integrates with RHEL Identity Management (IdM) for authentication, TLS certificate lifecycle, and role-based access control. IdM integration enables Kerberos single sign-on for the web interface, automatic certificate renewal, and centrally managed administrator roles.
+
+== Authentication integration
+
+Arbiter Hub uses an authentication cascade that attempts each method in order:
+
+. *Simple and Protected GSSAPI Negotiation Mechanism (SPNEGO):* The web browser or API client presents a Kerberos ticket from the `HTTP/_<hub.example.com>_` service principal. SPNEGO requires no shared secrets because authentication relies on the Kerberos key distribution center in IdM.
+. *OpenID Connect (OIDC):* Arbiter Hub is registered as an OIDC client with ahdapa, the OAuth 2.0 and OIDC provider that runs on the IdM server under the `/idp/` HTTP path. Clients authenticate with a bearer token issued by ahdapa.
+. *Password fallback:* When enabled, a local service account authenticates API requests. This fallback supports non-IdM and external OAuth setups where neither SPNEGO nor OIDC is available.
+
+A successful SPNEGO or OIDC login maps the authenticated principal to a caller identity with role information that the Hub API uses for authorization decisions.
+
+== TLS certificate lifecycle
+
+The Hub node requests its TLS certificate from the IdM certificate authority through certmonger. Certmonger tracks the certificate and renews it automatically before expiration. The renewal hook reloads nginx so the web interface and API keep serving the new certificate without downtime.
+
+== RBAC roles in IdM
+
+Enrollment creates three IdM roles that map to Arbiter Hub permissions:
+
+[cols="2,3"]
+|===
+|IdM role |Hub permissions
+
+|`attestation-admin`
+|Full administrative access to workloads, policies, and attestation backends
+
+|`attestation-reader`
+|Read-only access to workload state, policies, and audit records
+
+|`policy-editor`
+|Create and modify attestation policies and trust profiles
+|===
+
+== Replication discovery
+
+For multi-server deployments, the firstboot service registers a DNS SRV record `_arbiter-repl._tcp` in the IdM-managed DNS zone. The record advertises the replication port `8410` so peer servers can discover each other without static configuration. When IdM does not manage DNS, populate the `ARBITER_REPL_PEERS` variable in the server configuration instead.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:enrolling-arbiter-hub-nodes-in-idm[Enroll Arbiter Hub nodes in RHEL Identity Management]
+* xref:configuring-spnego-authentication[Configure SPNEGO authentication]
+* xref:managing-certificate-lifecycle-with-certmonger[Manage certificate lifecycle with certmonger]
+* xref:troubleshooting-idm-integration[Troubleshooting IdM integration]

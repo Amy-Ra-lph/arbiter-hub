@@ -1,0 +1,91 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="configuring-rekor-transparency-log"]
+= Configuring the Rekor transparency log
+
+[role="_abstract"]
+Point Arbiter Hub at a Rekor transparency log instance so that attestation evidence is referenced in an append-only, publicly verifiable record. The Rekor URL also feeds the cosign transparency log checks during image signature verification.
+
+.Prerequisites
+
+* A Rekor server instance is deployed and reachable from the hub node.
+* The Hub API is running. See xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* You have root access on the hub node.
+* For transparent image signature checks, the cosign backend is configured. See xref:configuring-cosign-container-signing[Configuring cosign container signing].
+
+.Procedure
+
+. Verify that the Rekor instance is reachable and records entries:
++
+[subs="+quotes"]
+----
+$ *curl _<https://rekor.example.com>_/api/v1/log*
+----
++
+[literal,subs="+quotes"]
+----
+{"treeSize": _<N>_, "rootHash": "_<hash>_", ...}
+----
++
+Replace `_<https://rekor.example.com>_` with the URL of the Rekor instance. The response must contain a positive `treeSize` value.
+
+. Configure the Rekor URL on the Hub API through a Quadlet drop-in. Create or edit `/etc/containers/systemd/arbiter-hub-api.container.d/rekor.conf`:
++
+[subs="+quotes"]
+----
+[Container]
+Environment=ARBITER_REKOR_URL=_<https://rekor.example.com>_
+----
+
+. Reload the systemd manager and restart the Hub API:
++
+[subs="+quotes"]
+----
+# *systemctl daemon-reload*
+# *systemctl restart arbiter-hub-api*
+----
+
+. When the cosign backend is enabled, keep `ARBITER_COSIGN_INSECURE_IGNORE_TLOG` unset or set to `false` so that cosign signature checks validate every signature against the Rekor instance. With the transparency log enabled, a valid signature that does not appear in the log fails verification.
+
+. Reference transparency log evidence through workload metadata. The Rekor backend verifies a workload by reading its `rekor_entry_uuid` metadata value and confirming the entry exists at `/api/v1/log/entries/_<uuid>_`. The verification returns a `pass` verdict when the entry is found, and an `unavailable` verdict when the Rekor instance cannot be reached.
++
+[NOTE]
+====
+Rekor is audit-only. Workload enrollment and revocation are no-ops for this backend because the log is append-only.
+====
+
+.Verification
+
+* Verify the transparency log locally against an image signature:
++
+[subs="+quotes"]
+----
+$ *cosign verify --key /etc/arbiter/cosign/cosign.pub --rekor-url _<https://rekor.example.com>_ _<quay.io/example/workload:tag>_*
+----
++
+The command must report that the signature was found in the transparency log.
+
+* Verify the Rekor log endpoint before and after attestation activity:
++
+[subs="+quotes"]
+----
+$ *curl _<https://rekor.example.com>_/api/v1/log*
+----
++
+The `treeSize` value must not decrease, because the log is append-only.
+
+* Verify an individual entry by its UUID:
++
+[subs="+quotes"]
+----
+$ *curl _<https://rekor.example.com>_/api/v1/log/entries/_<uuid>_*
+----
++
+Replace `_<uuid>_` with the transparency log entry UUID recorded for the workload in its `rekor_entry_uuid` metadata value.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:attestation-backends-overview[Understanding Arbiter Hub attestation backends]
+* xref:configuring-cosign-container-signing[Configuring cosign container signing]
+* xref:viewing-audit-trail[Viewing the audit trail]
+* xref:troubleshooting-attestation-backends[Troubleshooting attestation backends]

@@ -1,0 +1,143 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="managing-workload-enrollment-and-revocation"]
+= Managing workload enrollment and revocation
+
+[role="_abstract"]
+Register workloads with Arbiter Hub, enroll their attestation agents, and revoke workloads that must no longer be trusted. Enrollment and revocation are available through the `arbiter-hub-ctl` command line tool and through the Hub REST API.
+
+.Prerequisites
+
+* Arbiter Hub is deployed and the Hub API is reachable. See xref:deploying-arbiter-hub-on-bootc[Deploying Arbiter Hub as a bootc image] or xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* For the command line workflow, `arbiter-hub-ctl` is installed and configured. See xref:configuring-arbiter-hub-ctl[Configuring arbiter-hub-ctl].
+* You have credentials with the `register_workload` permission for enrollment, `enroll_workload` for agent enrollment, and `revoke_workload` for revocation. These permissions map to the `attestation-admin` role in RHEL Identity Management (IdM).
+
+.Procedure
+
+. Optional: list existing workloads to check for a duplicate registration:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload list --state healthy --count 25*
+----
++
+The command prints one row per workload with its identifier, principal, and current state.
+
+. Register a workload. To register with the command line tool:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload enroll --name _<payment-service>_ \
+    --principal _<service/payment-service@EXAMPLE.COM>_ \
+    --type _<service>_ --backends _<keylime,cosign>_*
+----
++
+Replace `_<payment-service>_` with the display name. Replace `_<service/payment-service@EXAMPLE.COM>_` with the workload principal. When `--principal` is omitted, the tool derives a service principal from the name and the configured realm. Replace `_<service>_` with one of the workload types: `agentic`, `cvm`, `service`, or `bootc`. Replace `_<keylime,cosign>_` with a comma-separated list of attestation backends.
++
+To register with the API, send a `POST` request to the `/workloads` endpoint:
++
+[subs="+quotes"]
+----
+$ *curl -s -X POST -H "Authorization: Bearer _<token>_" \
+    -H "Content-Type: application/json" \
+    https://_<hub.example.com>_/api/workloads \
+    --data '{*
+      "ipa_principal": "_<service/payment-service@EXAMPLE.COM>_",
+      "display_name": "_<payment-service>_",
+      "workload_type": "_<service>_",
+      "backend_types": ["keylime", "cosign"],
+      "stale_ttl_seconds": _<3600>_
+    }'*
+----
++
+Replace `_<hub.example.com>_` with the fully qualified domain name of your Arbiter Hub node and `_<token>_` with your authentication token. The `stale_ttl_seconds` field accepts values from 60 to 604800 seconds and defaults to 3600. A successful request returns HTTP status code `201` with the workload record in the `registered` state. A registration for a principal that already exists returns HTTP status code `409`.
++
+[NOTE]
+====
+The firstboot service generates enrollment tokens for the `sovereign`, `verified`, and `untrusted` trust tiers and writes them to `/etc/arbiter/enrollment-tokens/` on the Hub node with mode `600`. Agents use these tokens to authenticate during agent enrollment.
+====
+
+. Enroll the workload agent with its attestation backends. Agent enrollment registers the agent, for example with the Keylime verifier, so that attestation checks can reach it:
++
+[subs="+quotes"]
+----
+$ *curl -s -X POST -H "Authorization: Bearer _<token>_" \
+    -H "Content-Type: application/json" \
+    https://_<hub.example.com>_/api/workloads/_<workload-id>_/enroll \
+    --data '{"tpm_policy": {"mask": "0x0"}, "auto_attest": true}'*
+----
++
+Replace `_<workload-id>_` with the workload UUID returned by the registration step. A successful request returns an `EnrollResult` with the workload state and whether attestation was triggered. Agent enrollment requires the workload to be in the `registered`, `failed`, or `under_remediation` state, otherwise the API returns HTTP status code `409`. The `arbiter-hub-ctl` tool also provides a single-step form that detects the healthy backends and enrolls the workload:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload quick-enroll --name _<payment-service>_*
+----
+
+. Optional: verify attestation results for the workload:
++
+[subs="+quotes"]
+----
+$ *curl -s -H "Authorization: Bearer _<token>_" \
+    https://_<hub.example.com>_/api/workloads/_<workload-id>_/attestations*
+----
++
+The response lists every attestation record with its backend, verdict, and creation time. See xref:workload-lifecycle-state-machine[Workload lifecycle state machine] for the states a workload passes through.
+
+. Revoke a workload. To revoke with the command line tool:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload revoke --id _<workload-id>_ \
+    --justification "_<compromised signing key>_" --yes*
+----
++
+Replace `_<workload-id>_` with the workload UUID. Replace `_<compromised signing key>_` with the reason for the revocation. The `--justification` option is required and is recorded in the audit log. Omit `--yes` to get an interactive confirmation prompt. To revoke with the API, send a `POST` request to the revoke endpoint:
++
+[subs="+quotes"]
+----
+$ *curl -s -X POST -H "Authorization: Bearer _<token>_" \
+    -H "Content-Type: application/json" \
+    https://_<hub.example.com>_/api/workloads/_<workload-id>_/revoke \
+    --data '{"justification": "_<compromised signing key>_"}'*
+----
++
+Revocation transitions the workload to the terminal `revoked` state, revokes the workload with each configured backend on a best-effort basis, and dispatches a `workload.revoked` webhook event. A revocation request that violates the state machine, for example revoking an already revoked workload, returns HTTP status code `409`.
+
+. Optional: delete a revoked workload record. Deletion is a soft delete that sets the `deleted_at` timestamp; the record stays in the database for auditing:
++
+[subs="+quotes"]
+----
+$ *curl -s -X DELETE -H "Authorization: Bearer _<token>_" \
+    https://_<hub.example.com>_/api/workloads/_<workload-id>_*
+----
++
+Deleting a workload in the `revoked` state requires the `attestation-admin` role.
+
+.Verification
+
+* Verify that the registered workload appears in the workload list:
++
+[subs="+quotes"]
+----
+$ *arbiter-hub-ctl workload list*
+----
++
+The new workload must appear in the list with its identifier and current state.
+
+* Verify that the revoked workload no longer receives attestation cycles. The workload detail shows the `revoked` state and no new attestation records:
++
+[subs="+quotes"]
+----
+$ *curl -s -H "Authorization: Bearer _<token>_" \
+    https://_<hub.example.com>_/api/workloads/_<workload-id>_/attestations*
+----
+
+* Verify that the enrollment and revocation were logged. See xref:viewing-audit-trail[Viewing the audit trail].
+
+[role="_additional-resources"]
+.Additional resources
+* xref:workload-lifecycle-state-machine[Workload lifecycle state machine]
+* xref:configuring-arbiter-hub-ctl[Configuring arbiter-hub-ctl]
+* xref:attestation-backends-overview[Attestation backends overview]
+* xref:troubleshooting-policy-and-state[Troubleshooting policies and workload state]

@@ -1,0 +1,92 @@
+:_mod-docs-content-type: CONCEPT
+
+[id="attestation-backends-overview"]
+= Understanding Arbiter Hub attestation backends
+
+[role="_abstract"]
+Arbiter Hub delegates workload trust decisions to pluggable attestation backends and combines their verdicts into a single workload lifecycle state. Each backend verifies one aspect of workload integrity, such as platform measurements, image signatures, or runtime behavior, and reports a structured verdict to the Hub state machine.
+
+== Attestation backend types
+
+Arbiter Hub ships backend adapters in the `server/backends/` directory of the source tree. Only backends with configured environment variables are loaded. Each enabled backend registers itself in the Hub backend registry, and every attestation pass collects a verdict from all enabled backends.
+
+[cols="1,2,3",options="header"]
+|===
+|Backend |Integrity domain |Attestation behavior
+
+|Keylime
+|Trusted Platform Module (TPM) 2.0 platform and runtime integrity
+|Periodic verification through the Keylime verifier and registrar over mutual TLS (mTLS)
+
+|cosign
+|Container image signature verification
+|On-demand verification of the workload image reference against a configured public key
+
+|Rekor
+|Transparency log for attestation evidence
+|Append-only audit record of entries that are verified by UUID; no enrollment or revocation
+
+|Falco
+|Runtime monitoring with extended Berkeley Packet Filter (eBPF) sensors
+|Fails workloads with actionable alerts recorded since their last successful attestation
+
+|Trustee or mock attestation
+|Key Broker Service (KBS) integration or demo stub
+|The Trustee backend activates when a Trustee URL is configured; the mock backend issues placeholder verdicts for development
+|===
+
+An optional measured boot backend extends Keylime attestation with measured boot policy checks. Enable it by setting `ARBITER_MEASURED_BOOT_ENABLED=true` in addition to the Keylime verifier URL.
+
+The backend enablement variables are the following:
+
+* `ARBITER_KEYLIME_VERIFIER_URL`, `ARBITER_KEYLIME_CA_CERT`, `ARBITER_KEYLIME_CLIENT_CERT`, and `ARBITER_KEYLIME_CLIENT_KEY` enable the Keylime backend. `ARBITER_KEYLIME_REGISTRAR_URL` is optional and enables registrar lookups during enrollment.
+* `ARBITER_COSIGN_PUBLIC_KEY` enables the cosign backend. `ARBITER_COSIGN_BINARY`, `ARBITER_COSIGN_INSECURE_IGNORE_TLOG`, and `ARBITER_COSIGN_ALLOW_HTTP_REGISTRY` control its behavior.
+* `ARBITER_REKOR_URL` configures the Rekor endpoint used for transparency log queries and cosign signature checks.
+* `ARBITER_FALCO_HEALTHZ_URL` enables the Falco backend health check against the Falco daemon.
+* `ARBITER_TRUSTEE_URL` and `ARBITER_TRUSTEE_CA_CERT` enable the Trustee backend.
+
+== Attestation verdicts
+
+Every enabled backend returns one of the following verdicts for each attestation pass:
+
+|===
+|Verdict |Meaning
+
+|`pass`
+|The backend verified the workload successfully
+
+|`fail`
+|The backend verification failed
+
+|`unavailable`
+|The backend could not be reached or did not answer in time
+
+|`error`
+|The workload lacks the metadata the backend requires, for example a `keylime_agent_uuid` value for Keylime
+|===
+
+The Hub combines the per-backend verdicts into the workload lifecycle state. A `fail` verdict moves the workload to the `failed` state, and clean verdicts across all backends keep the workload in the `healthy` state with an active re-attestation TTL. See xref:workload-lifecycle-state-machine[Understanding the workload lifecycle state machine] for the full state transition model.
+
+Enrollment and revocation semantics differ per backend:
+
+* Keylime enrolls and revokes agents through the Keylime verifier API, and consults the registrar for agent registration data.
+* cosign performs verification on demand only. Enrollment and revocation are no-ops because signatures are permanent.
+* Rekor is audit-only. Enrollment and revocation are no-ops because the log is append-only.
+* Falco enrollment and revocation are no-ops. Falco contributes `fail` verdicts through ingested alerts.
+
+== Backend health reporting
+
+The Hub API reports backend health through two endpoints:
+
+* `GET /api/health` returns an aggregate `backends_healthy` flag and the number of registered backends.
+* `GET /api/backends` returns per-backend health, the time of the last health check, and a detail string, for example `verifier reachable, 3 agents` for the Keylime backend.
+
+Use the health endpoints as the first diagnostic step when attestation results are unexpected. See xref:troubleshooting-attestation-backends[Troubleshooting attestation backends].
+
+[role="_additional-resources"]
+.Additional resources
+* xref:arbiter-hub-overview[Arbiter Hub overview]
+* xref:configuring-keylime-tpm-attestation[Configuring Keylime TPM attestation]
+* xref:configuring-cosign-container-signing[Configuring cosign container signing]
+* xref:configuring-rekor-transparency-log[Configuring the Rekor transparency log]
+* xref:configuring-falco-runtime-monitoring[Configuring Falco runtime monitoring]

@@ -1,0 +1,98 @@
+:_mod-docs-content-type: REFERENCE
+
+[id="troubleshooting-satellite-integration"]
+= Troubleshooting Satellite integration
+
+[role="_abstract"]
+Common failure symptoms for the foreman_arbiter plugin, the Arbiter Hub webhook delivery, and the Event-Driven Ansible (EDA) remediation controller, with the most frequent causes and verified solutions.
+
+.Prerequisites
+
+* The foreman_arbiter plugin and the EDA controller are installed and configured. See xref:installing-foreman-arbiter-plugin[Installing the foreman_arbiter plugin] and xref:configuring-self-healing-remediation[Configuring self-healing remediation].
+* You have `root` access on the Satellite server and on the Arbiter Hub server.
+
+== Plugin and settings problems
+
+[options="header"]
+|===
+|Symptom |Probable cause |Solution
+
+|The *Arbiter Hub* group is missing under *Administer > Settings*
+|The plugin is not loaded
+|Re-run `foreman-installer` and confirm the plugin appears in the plugins list under *Administer > About*. For development installations, confirm the bundler entry exists at `/usr/share/foreman/bundler.d/foreman_arbiter.rb`.
+
+|Settings are present but hosts show no attestation sub-status
+|The `arbiter_hub_url` setting is empty or points to the wrong server
+|Set `arbiter_hub_url` to the base URL of the Arbiter Hub API, for example `https://hub.example.com`.
+
+|Webhook deliveries arrive but no host matches
+|The `arbiter_host_match_field` value does not match the identifier in the webhook payload
+|Set `arbiter_host_match_field` to the field your workloads register with: `ipa_principal` for Kerberos principal matching or `fqdn` for fully qualified domain name matching.
+|===
+
+== Webhook delivery problems
+
+[options="header"]
+|===
+|Symptom |Probable cause |Solution
+
+|The plugin webhook receiver returns HTTP status `401`
+|HMAC signature validation failed
+|Confirm that `arbiter_webhook_secret` on the Satellite server equals the `secret` used when the webhook was registered on the Hub. The Hub signs each delivery in the `X-Arbiter-Signature` header with the SHA-256 HMAC of the request body.
+
+|Hub logs show delivery failures for the Satellite endpoint
+|The registered URL is unreachable or incomplete
+|Confirm the registered webhook URL is `https://_<satellite.example.com>_/foreman_arbiter/webhook`. Test reachability from the Hub server with `curl -v https://_<satellite.example.com>_/foreman_arbiter/webhook`.
+
+|Webhook deliveries fail with connection errors
+|The webhook URL uses `localhost`
+|The Hub API runs in a container, so `localhost` points at the container itself. Register the target by host name, as described in xref:installing-foreman-arbiter-plugin[Installing the foreman_arbiter plugin].
+|===
+
+Verify the current webhook registrations on the Hub server:
+
+[subs="+quotes"]
+----
+# *curl -s http://localhost:8400/api/webhooks*
+----
+
+== EDA controller problems
+
+[options="header"]
+|===
+|Symptom |Probable cause |Solution
+
+|The `arbiter-eda` service enters a restart loop
+|Invalid rulebook, missing source plugin, or missing inventory
+|Inspect `journalctl -u arbiter-eda`. Confirm the paths passed to `ansible-rulebook` exist: `--rulebook /opt/arbiter-eda/rulebooks/attestation.yml`, `--inventory /var/lib/arbiter/eda/inventory/hosts.yml`, and `--source-dir /opt/arbiter-eda/plugins/event_source`.
+
+|Events are delivered but no playbook runs
+|The rulebook condition does not match the event
+|The shipped rules match `event_type == "state_transition"` with `to_state` values such as `failed` and `stale`. Review `/opt/arbiter-eda/rulebooks/attestation.yml` and confirm the workload transition matches a rule condition.
+
+|Remediation playbooks fail with HTTP status `401` against the Hub API
+|The service password is wrong or empty
+|The quarantine and re-attestation playbooks obtain a bearer token from `/auth/local` using the `arbiter_service_password` inventory variable. Confirm it matches `ARBITER_SERVICE_PASSWORD` on the Hub.
+
+|`ansible-rulebook` is not found
+|Event-Driven Ansible is not installed
+|The Arbiter Hub bootc image includes `ansible-rulebook`. For other installations, install Event-Driven Ansible on the Hub server before enabling the `arbiter-eda` service.
+
+|The forensic collection playbook writes no evidence
+|The event detail carries no container ID, or the container is already removed
+|The forensic rule matches Falco alerts with priority `Critical` or `Emergency` and reads the container ID from the event detail. Check that Falco alerts include the container ID and that the container still exists at collection time.
+|===
+
+Inspect the EDA event stream and playbook activity:
+
+[subs="+quotes"]
+----
+# *journalctl -u arbiter-eda -f*
+----
+
+[role="_additional-resources"]
+.Additional resources
+* xref:installing-foreman-arbiter-plugin[Installing the foreman_arbiter plugin]
+* xref:configuring-self-healing-remediation[Configuring self-healing remediation]
+* xref:troubleshooting-attestation-backends[Troubleshooting attestation backends]
+* xref:troubleshooting-arbiter-hub-deployment[Troubleshooting Arbiter Hub deployment]

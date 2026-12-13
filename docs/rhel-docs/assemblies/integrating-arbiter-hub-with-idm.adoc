@@ -1,0 +1,17 @@
+:_mod-docs-content-type: ASSEMBLY
+
+[id="integrating-arbiter-hub-with-idm"]
+= Integrating Arbiter Hub with RHEL Identity Management
+
+[role="_abstract"]
+Integrate Arbiter Hub with RHEL Identity Management to enable Kerberos single sign-on, automated TLS certificate lifecycle, OIDC client registration, and centrally managed RBAC roles. This assembly covers enrollment of Hub nodes, SPNEGO configuration, certmonger certificate management, and the diagnostic reference for integration problems.
+
+include::../modules/idm-integration/idm-integration-for-arbiter-hub-overview.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/idm-integration/enrolling-arbiter-hub-nodes-in-idm.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/idm-integration/configuring-spnego-authentication.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/idm-integration/managing-certificate-lifecycle-with-certmonger.adoc[leveloffset=+1,toc="no"]
+
+include::../modules/idm-integration/troubleshooting-idm-integration.adoc[leveloffset=+1,toc="no"]

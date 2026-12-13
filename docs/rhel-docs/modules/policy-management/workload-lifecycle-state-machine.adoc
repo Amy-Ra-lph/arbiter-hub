@@ -1,0 +1,94 @@
+:_mod-docs-content-type: CONCEPT
+
+[id="workload-lifecycle-state-machine"]
+= Workload lifecycle state machine
+
+[role="_abstract"]
+Every workload registered with Arbiter Hub moves through an eight-state lifecycle. The state machine enforces which transitions are valid, records every transition in the audit trail, and gates Key Broker Service (KBS) secret release on attestation freshness.
+
+== The eight lifecycle states
+
+A workload holds exactly one state at a time:
+
+|===
+|State |Meaning
+
+|`registered`
+|The workload record exists in the Hub but attestation has not run yet. New workloads start in this state.
+
+|`attesting`
+|The attestation backends are verifying the workload. The workload returns to this state for every re-attestation cycle.
+
+|`healthy`
+|All configured attestation backends reported a passing verdict and the attestation is within its time-to-live (TTL) window.
+
+|`stale`
+|The attestation TTL expired without a successful re-attestation. The workload must re-attest to return to `healthy`.
+
+|`failed`
+|At least one attestation backend reported a failing verdict.
+
+|`under_remediation`
+|An Event-Driven Ansible (EDA) remediation playbook or an operator-initiated remediation is running for a failed workload.
+
+|`rotating`
+|A credential or image rotation is in progress for the workload.
+
+|`revoked`
+|Terminal state. A revoked workload cannot transition to any other state and requires a new registration.
+|===
+
+== Valid transitions
+
+The state machine rejects any transition that is not in the following set:
+
+[cols="1,2"]
+|===
+|From state |Allowed target states
+
+|`registered` |`attesting`
+|`attesting` |`healthy`, `failed`, `stale`
+|`healthy` |`attesting`, `stale`, `failed`, `revoked`, `rotating`
+|`stale` |`attesting`
+|`failed` |`under_remediation`, `revoked`
+|`under_remediation` |`attesting`
+|`rotating` |`attesting`, `failed`
+|`revoked` |none
+|===
+
+A failed workload cannot return directly to `healthy`. The required path is `failed` -> `under_remediation` -> `attesting` -> `healthy`. This guarantees that remediation runs before a workload is trusted again.
+
+The Hub rejects an invalid transition with HTTP status code `409` and a message that describes the prohibited transition.
+
+== Automatic staleness handling
+
+A scheduler runs inside the Hub API and checks workloads on a fixed interval. The interval is controlled by the `stale_check_interval_seconds` setting and defaults to 60 seconds. The scheduler performs two operations:
+
+* *Proactive re-attestation:* when a healthy workload has consumed 80 percent of its attestation TTL, the scheduler triggers a new attestation cycle before the workload goes stale.
+* *Staleness transition:* when `last_attested_at` plus `stale_ttl_seconds` is in the past, and the workload has been attested at least once, the scheduler transitions the workload to `stale`.
+
+In a multi-server deployment, the scheduler takes a PostgreSQL advisory lock before each pass so that only one Hub node runs the staleness check at a time.
+
+== Auditing and webhooks
+
+Every state transition produces two records and one notification:
+
+* A row in the `state_transitions` table that captures the source state, target state, the actor that triggered the change, and an optional justification.
+* An entry in the audit log with the `state_transition` action. See xref:viewing-audit-trail[Viewing the audit trail].
+* A webhook event delivered to every registered webhook endpoint that subscribes to the transition event. The event payload contains the `event_type`, `workload_id`, `from_state`, `to_state`, `detail`, and a timestamp. See xref:configuring-self-healing-remediation[Configuring self-healing remediation].
+
+== Secret release gating
+
+The KBS releases a stored secret only when the requesting workload passes the gate check. The gate requires all of the following:
+
+* The workload state matches the `required_state` configured on the secret. The default required state is `healthy`.
+* The attestation age, measured from `last_attested_at`, does not exceed the maximum attestation age configured on the Hub. The default maximum is 3600 seconds.
+
+The Hub locks the workload row during the gate check to prevent a concurrent revocation from racing the secret release. See xref:configuring-secret-release-gating[Configuring secret release gating].
+
+[role="_additional-resources"]
+.Additional resources
+* xref:creating-attestation-policies[Creating attestation policies]
+* xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation]
+* xref:attestation-backends-overview[Attestation backends overview]
+* xref:troubleshooting-policy-and-state[Troubleshooting policies and workload state]

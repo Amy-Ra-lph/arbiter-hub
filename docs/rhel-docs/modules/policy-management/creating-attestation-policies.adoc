@@ -1,0 +1,136 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="creating-attestation-policies"]
+= Creating attestation policies
+
+[role="_abstract"]
+Create and manage attestation policies that define how the Hub evaluates workload trust. Policies control attestation requirements, image signing enforcement, and staleness thresholds, and are stored in the Hub database through the `/policies` API.
+
+.Prerequisites
+
+* Arbiter Hub is deployed and the Hub API is reachable. See xref:deploying-arbiter-hub-on-bootc[Deploying Arbiter Hub as a bootc image] or xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* You have an authentication token for an account with the `create_policy` permission. This permission maps to the `attestation-admin` role in RHEL Identity Management (IdM).
+* The `curl` utility is installed on your administration workstation.
+
+.Procedure
+
+. List the active policies:
++
+[subs="+quotes"]
+----
+$ *curl -s -H "Authorization: Bearer _<token>_" \
+    https://_<hub.example.com>_/api/policies*
+----
++
+Replace `_<hub.example.com>_` with the fully qualified domain name of your Arbiter Hub node. Replace `_<token>_` with your authentication token. The response is paginated and contains the `items`, `total`, `startIndex`, and `count` fields.
++
+[literal,subs="+quotes"]
+----
+{
+  "items": [
+    {
+      "id": "3f2a...",
+      "name": "require-all-backends-pass",
+      "policy_type": "attestation",
+      "policy_content": {...},
+      "scope": "global",
+      "active": true,
+      "created_by": "admin@EXAMPLE.COM",
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  ],
+  "total": 1,
+  "startIndex": 1,
+  "count": 25
+}
+----
+
+. Create a policy:
++
+[subs="+quotes"]
+----
+$ *curl -s -X POST -H "Authorization: Bearer _<token>_" \
+    -H "Content-Type: application/json" \
+    https://_<hub.example.com>_/api/policies \
+    --data '{*
+      "name": "_<require-all-backends-pass>_",
+      "policy_type": "_<attestation>_",
+      "policy_content": {
+        "description": "_<All registered backends must report PASS for workload to be HEALTHY>_",
+        "rules": [
+          {
+            "condition": "all_backends_pass",
+            "action": "allow",
+            "description": "_<Workload transitions to HEALTHY only when every configured backend returns PASS>_"
+          },
+          {
+            "condition": "any_backend_fail",
+            "action": "deny_and_revoke",
+            "description": "_<Any backend FAIL triggers state transition to FAILED and KBS secret revocation>_"
+          }
+        ],
+        "staleness_ttl_seconds": _<300>_,
+        "re_attest_on_fail": true
+      },
+      "scope": "_<global>_",
+      "active": true
+    }'*
+----
++
+Replace `_<require-all-backends-pass>_` with the unique policy name. Replace `_<attestation>_` with the policy type. Replace the `_<global>_` scope with a workload scope to restrict the policy to specific workloads. A successful request returns HTTP status code `201` with the created policy record.
++
+[NOTE]
+====
+The Hub seeds default policies at first boot from `deploy/seed/policies.json` in the Arbiter Hub repository. The shipped seed policies are `require-all-backends-pass` (type `attestation`), `cosign-image-verification` (type `signing`), and `staleness-revocation` (type `lifecycle`).
+====
+
+. Optional: restrict a policy further with rule requirements. The policy engine supports a `require` block where each key is matched against the evaluation context:
++
+[subs="+quotes"]
+----
+"rules": [
+  {
+    "action": "kbs_release",
+    "require": {
+      "workload_state": "healthy",
+      "attestation_age_max": _<3600>_
+    }
+  }
+]
+----
++
+The `attestation_age_max` requirement rejects access when the attestation age exceeds the given number of seconds. List requirements widen or narrow what the rule accepts. A rule without matching requirements denies access with `no matching policy for action`.
+
+. Update an existing policy:
++
+[subs="+quotes"]
+----
+$ *curl -s -X PATCH -H "Authorization: Bearer _<token>_" \
+    -H "Content-Type: application/json" \
+    https://_<hub.example.com>_/api/policies/_<policy-id>_ \
+    --data '{"active": false}'*
+----
++
+Replace `_<policy-id>_` with the policy UUID from the list response. The `active`, `policy_content`, and `scope` fields are updatable. Updating a policy requires the `update_policy` permission.
+
+.Verification
+
+* Verify that the new policy appears in the policy list:
++
+[subs="+quotes"]
+----
+$ *curl -s -H "Authorization: Bearer _<token>_" \
+    https://_<hub.example.com>_/api/policies | grep _<policy-name>_*
+----
++
+The output must contain the policy name.
+
+* Verify that the policy change was recorded in the audit log. See xref:viewing-audit-trail[Viewing the audit trail].
+
+[role="_additional-resources"]
+.Additional resources
+* xref:workload-lifecycle-state-machine[Workload lifecycle state machine]
+* xref:configuring-secret-release-gating[Configuring secret release gating]
+* xref:attestation-backends-overview[Attestation backends overview]
+* xref:troubleshooting-policy-and-state[Troubleshooting policies and workload state]

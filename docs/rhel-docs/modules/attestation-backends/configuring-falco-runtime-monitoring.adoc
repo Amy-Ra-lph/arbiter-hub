@@ -1,0 +1,132 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="configuring-falco-runtime-monitoring"]
+= Configuring Falco runtime monitoring
+
+[role="_abstract"]
+Send Falco alerts generated on workload nodes to the Arbiter Hub alert ingestion endpoint, and register the Event-Driven Ansible (EDA) controller so that workload state transitions trigger remediation rulebooks. Falco alerts move a healthy workload to the `failed` state when an actionable alert is recorded for its container.
+
+.Prerequisites
+
+* The Hub API and nginx reverse proxy are running, with the `/api/alerts/falco` route active. The shipped nginx template includes this route.
+* The same webhook secret is configured on the hub and on every monitored node. The hub value is `ARBITER_WEBHOOK_SECRET`.
+* Falco is installed on each monitored workload node.
+* For the remediation loop, `ansible-rulebook` is installed on the hub node and the rulebooks are present in `/opt/arbiter-eda/rulebooks/`.
+* You have root access on the hub node and on each monitored node.
+
+.Procedure
+
+. Authorize alert sources on the hub. Configure the API container through a Quadlet drop-in, for example `/etc/containers/systemd/arbiter-hub-api.container.d/falco.conf`:
++
+[subs="+quotes"]
+----
+[Container]
+Environment=ARBITER_WEBHOOK_SECRET=_<secret>_
+Environment=ARBITER_ALERT_TRUSTED_IPS=_<192.0.2.10>,_<198.51.100.7>_
+----
++
+Replace `_<secret>_` with the shared webhook secret. Replace `_<192.0.2.10>_` and `_<198.51.100.7>_` with the source IP addresses of the monitored nodes, as a comma-separated list. The alert endpoint rejects requests from sources that are not on the list with `403`, and requests with a wrong or missing secret with `401`.
++
+[IMPORTANT]
+====
+When `ARBITER_WEBHOOK_SECRET` is set, both checks are enforced. Omitting an alert source from `ARBITER_ALERT_TRUSTED_IPS` causes its alerts to be rejected even when the secret is correct.
+====
+
+. Install Falco on the monitored node from the Falco repository:
++
+[subs="+quotes"]
+----
+# *rpm --import https://falco.org/repo/falcosecurity-packages.asc*
+# *curl -s -o /etc/yum.repos.d/falcosecurity.repo https://falco.org/repo/falcosecurity-rpm.repo*
+# *dnf install -y falco*
+----
+
+. Install the Arbiter rule set on the monitored node:
++
+[subs="+quotes"]
+----
+# *cp arbiter-rules.yaml /etc/falco/rules.d/arbiter-rules.yaml*
+----
++
+The rules ship in the source repository under `deploy/falco/`. The rules detect unexpected processes in workload containers, reverse shell attempts, and access to sensitive files.
+
+. Configure Falco to POST alerts to the hub as JSON with the shared secret header. Create `/etc/falco/config.d/http-output.yaml`:
++
+[subs="+quotes"]
+----
+http_output:
+  enabled: true
+  url: "https://_<hub.example.com>_/api/alerts/falco"
+  user_agent: "falco/arbiter-agent"
+  insecure: true
+  headers:
+    X-Arbiter-Webhook-Secret: "_<secret>_"
+json_output: true
+json_include_output_property: true
+----
++
+Replace `_<hub.example.com>_` with the fully qualified domain name of the hub node and `_<secret>_` with the same value configured on the hub.
++
+[NOTE]
+====
+If you enabled certificate verification instead of `insecure: true`, import the hub CA into the system trust store on the monitored node.
+====
+
+. Enable the Falco service on the monitored node:
++
+[subs="+quotes"]
+----
+# *systemctl enable --now falco-modern-bpf*
+----
+
+. Optional: add the Falco backend health check by setting `ARBITER_FALCO_HEALTHZ_URL` in the API drop-in from step 1. The URL points to the Falco health endpoint on a monitored node. The Hub then reports Falco in `GET /api/backends` and considers Falco alerts recorded after the last successful attestation as `fail` verdicts during attestation passes.
+
+. Register the EDA controller webhook so that remediation rulebooks receive state transitions:
++
+[subs="+quotes"]
+----
+# *curl -s -X POST http://localhost:8400/api/webhooks -H "Content-Type: application/json" -d '{"url":"http://localhost:5001/","events":["state_transition"],"secret":"_<secret>_"}'*
+----
++
+Replace `_<secret>_` with the webhook secret. The default ports are 8400 for the Hub API and 5001 for the EDA controller. The EDA controller validates the HMAC-SHA256 signature of every event with the shared secret and discards events with an invalid signature.
++
+See xref:configuring-self-healing-remediation[Configuring self-healing remediation] for the rulebook inventory and remediation playbook configuration.
+
+.Verification
+
+* Verify that a test alert reaches the ingestion endpoint:
++
+[subs="+quotes"]
+----
+$ *curl -sk -X POST https://_<hub.example.com>_/api/alerts/falco -H "Content-Type: application/json" -H "X-Arbiter-Webhook-Secret: _<secret>_" -d '{"rule":"test","priority":"Warning","output":"test alert","output_fields":{"container.id":"_<container_id>_"}}'*
+----
++
+[literal,subs="+quotes"]
+----
+{"transitioned": _<true|false>_, "detail": "_<result>_"}
+----
++
+Replace `_<container_id>_` with the ID of a registered workload container. A response of the form `{"transitioned": true, "from_state": "healthy", "to_state": "failed"}` confirms end-to-end ingestion. A `transitioned: false` response with a detail string identifies why the alert was not acted upon.
+
+* Verify that the Falco service is running on each monitored node:
++
+[subs="+quotes"]
+----
+# *systemctl status falco-modern-bpf*
+----
+
+* Verify that the EDA controller receives events:
++
+[subs="+quotes"]
+----
+# *journalctl -u arbiter-eda -f*
+----
++
+The log must show queued events of type `state_transition` after a workload fails.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:attestation-backends-overview[Understanding Arbiter Hub attestation backends]
+* xref:configuring-self-healing-remediation[Configuring self-healing remediation]
+* xref:viewing-audit-trail[Viewing the audit trail]
+* xref:troubleshooting-attestation-backends[Troubleshooting attestation backends]

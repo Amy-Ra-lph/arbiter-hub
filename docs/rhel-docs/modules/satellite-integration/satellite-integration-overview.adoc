@@ -1,0 +1,70 @@
+:_mod-docs-content-type: CONCEPT
+
+[id="satellite-integration-overview"]
+= Satellite integration overview
+
+[role="_abstract"]
+The foreman_arbiter plugin surfaces Arbiter Hub workload attestation status inside Red Hat Satellite. Arbiter Hub pushes cryptographically signed attestation events to the plugin, which records a per-host attestation sub-status, an attestation history, and per-backend verdicts, and presents them on a fleet-wide dashboard, on each host detail page, and through the Foreman API v2.
+
+[NOTE]
+====
+The foreman_arbiter plugin is under active development. The features described in this module are not yet available in a released Red Hat Satellite version.
+====
+
+== How the integration works
+
+Arbiter Hub evaluates each enrolled workload through its attestation backends, which include Keylime TPM attestation, cosign container signature verification, and Falco runtime monitoring. When a workload changes state, the Hub composes the individual backend verdicts into a single attestation event and delivers it as an HTTP POST request to every registered webhook target.
+
+The foreman_arbiter plugin registers a webhook receiver on the Satellite server at `/foreman_arbiter/webhook`. Every event delivered to this endpoint carries an HMAC-SHA256 signature in the `X-Arbiter-Signature` header. The plugin validates the signature against a shared secret before accepting the event, which prevents forged attestation reports from reaching Satellite.
+
+The integration supports two deployment patterns:
+
+* *Satellite visibility.* The plugin is the only component installed on the Satellite server. The Hub delivers attestation events, and Satellite shows the results.
+* *Self-healing remediation.* In addition to the plugin, the Event-Driven Ansible (EDA) controller on the Arbiter Hub server receives the same state transition events and runs remediation playbooks, such as quarantining a failed workload or forcing re-attestation of a stale workload. See xref:configuring-self-healing-remediation[Configuring self-healing remediation].
+
+== Attestation sub-status on Satellite hosts
+
+The plugin maps the Arbiter Hub workload lifecycle states described in xref:workload-lifecycle-state-machine[Workload lifecycle state machine] to a per-host attestation sub-status:
+
+[options="header"]
+|===
+|Hub state |Satellite sub-status |Meaning
+
+|`healthy`
+|HEALTHY
+|All backends passed attestation and the trust TTL is active
+
+|`attesting`
+|ATTESTING
+|Attestation verification is in progress
+
+|`stale`
+|STALE
+|The trust TTL expired and the workload has not re-attested
+
+|`failed`
+|FAILED
+|At least one backend reported a failed verdict
+
+|`revoked`
+|REVOKED
+|The workload registration was revoked and re-registration is required
+|===
+
+Hosts are matched to Hub workloads by the value of the `arbiter_host_match_field` setting, which selects either the workload Kerberos principal (`ipa_principal`) or the fully qualified domain name (`fqdn`). See xref:installing-foreman-arbiter-plugin[Installing the foreman_arbiter plugin].
+
+== What the plugin adds to Satellite
+
+* An attestation sub-status on each host detail page.
+* A host detail tab with the attestation history and the individual verdicts from every attestation backend, such as Keylime and cosign.
+* A fleet-wide attestation dashboard with a health summary across all managed hosts.
+* Attestation data exposed through the Foreman API v2 for reporting and automation.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:arbiter-hub-overview[Arbiter Hub overview]
+* xref:workload-lifecycle-state-machine[Workload lifecycle state machine]
+* xref:attestation-backends-overview[Attestation backends overview]
+* xref:installing-foreman-arbiter-plugin[Installing the foreman_arbiter plugin]
+* xref:configuring-self-healing-remediation[Configuring self-healing remediation]
+* xref:troubleshooting-satellite-integration[Troubleshooting Satellite integration]

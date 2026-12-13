@@ -1,0 +1,155 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="deploying-arbiter-hub-in-containers"]
+= Deploy Arbiter Hub in containers
+
+[role="_abstract"]
+Deploy Arbiter Hub as Quadlet-managed Podman containers on an existing Red Hat Enterprise Linux (RHEL) host. The deployment consists of a PostgreSQL database container, the Hub API, the Key Broker Service (KBS), the Model Context Protocol (MCP) tools server, and the web interface.
+
+.Prerequisites
+
+* Requisites from xref:prerequisites-for-arbiter-hub[Prerequisites for Arbiter Hub] are met.
+* Podman 5.0 or later is installed and the `podman` socket is not required; Quadlet units run as systemd services.
+* The Hub node is enrolled in RHEL Identity Management (IdM). See xref:enrolling-arbiter-hub-nodes-in-idm[Enrolling Arbiter Hub nodes in RHEL Identity Management].
+* TLS certificates for nginx are available at `/etc/pki/arbiter-hub/server.crt` and `/etc/pki/arbiter-hub/server.key`.
+
+.Procedure
+
+. Clone the Arbiter Hub repository. The Quadlet units are in the `deploy/quadlet/` directory:
++
+[subs="+quotes"]
+----
+$ *git clone https://github.com/Amy-Ra-lph/arbiter-hub.git*
+$ *cd arbiter-hub/deploy/quadlet*
+----
+
+. Create the Podman secrets used by the containers. The database container requires `arbiter-hub-db-password` and the API container additionally mounts `arbiter-hub-admin-password`:
++
+[subs="+quotes"]
+----
+# *openssl rand -base64 32 | podman secret create arbiter-hub-db-password -*
+# *openssl rand -base64 32 | podman secret create arbiter-hub-admin-password -*
+----
++
+Record the generated values in a secure location before proceeding.
+
+. Install the Quadlet units and supporting files into the systemd directory:
++
+[subs="+quotes"]
+----
+# *cp arbiter-hub.network arbiter-hub-db.container arbiter-hub-db.volume \
+      arbiter-hub-api.container arbiter-hub-mcp.container arbiter-hub-kbs.container \
+      arbiter-hub-kbs-data.volume arbiter-hub-certs.volume arbiter-hub-keylime.volume \
+      arbiter-hub-ui.container /etc/containers/systemd/*
+----
+
+. Reload systemd to generate the service units:
++
+[subs="+quotes"]
+----
+# *systemctl daemon-reload*
+----
+
+. Start the database container and wait for PostgreSQL to accept connections:
++
+[subs="+quotes"]
+----
+# *systemctl start arbiter-hub-db*
+# *podman exec arbiter-hub-db pg_isready*
+----
++
+[literal,subs="+quotes"]
+----
+/var/lib/pgsql/data:5432 - accepting connections
+----
+
+. Run the database schema migrations. Resolve the database container IP address first, because name resolution on the Quadlet network is not reliable for ad-hoc container runs:
++
+[subs="+quotes"]
+----
+# *DB_CONTAINER_IP=$(podman inspect arbiter-hub-db --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')*
+# *podman run --rm --network systemd-arbiter-hub \
+      --secret arbiter-hub-db-password,type=env,target=ALEMBIC_DB_PASSWORD \
+      -e ALEMBIC_DB_HOST="${DB_CONTAINER_IP}" \
+      quay.io/rhel-security/arbiter-hub-api:latest \
+      bash -c 'cd /opt/app-root/src && alembic upgrade head'*
+----
+
+. Start the remaining Hub containers:
++
+[subs="+quotes"]
+----
+# *systemctl start arbiter-hub-api arbiter-hub-kbs arbiter-hub-mcp arbiter-hub-ui*
+----
+
+. Configure the Hub by setting environment variables for the API container. The API container reads `ARBITER_AUTH_MODE` and backend URLs from its Quadlet unit. The default unit sets `ARBITER_AUTH_MODE=oidc`:
++
+[literal,subs="+quotes"]
+----
+[Unit]
+Description=Arbiter Hub API Server
+After=arbiter-hub-db.container
+Requires=arbiter-hub-db.container
+StartLimitIntervalSec=0
+
+[Container]
+Image=quay.io/rhel-security/arbiter-hub-api:latest
+ContainerName=arbiter-hub-api
+Network=arbiter-hub.network
+PublishPort=127.0.0.1:8400:8400
+Volume=arbiter-hub-certs.volume:/etc/arbiter/certs:ro,Z
+Volume=arbiter-hub-keylime.volume:/etc/arbiter/keylime:ro,Z
+Secret=arbiter-hub-db-password,type=mount,target=arbiter_db_password
+Secret=arbiter-hub-admin-password,type=mount,target=arbiter_local_admin_password
+Environment=ARBITER_AUTH_MODE=oidc
+ReadOnly=true
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target default.target
+----
++
+After changing the unit, run `systemctl daemon-reload` and restart `arbiter-hub-api`.
+
+.Verification
+
+* Verify that all Quadlet services are active:
++
+[subs="+quotes"]
+----
+# *systemctl status arbiter-hub-db arbiter-hub-api arbiter-hub-kbs arbiter-hub-mcp arbiter-hub-ui*
+----
++
+All five services must show `active (running)`.
+
+* Verify that the Hub API is healthy:
++
+[subs="+quotes"]
+----
+$ *curl -s http://localhost:8400/health*
+----
++
+[literal,subs="+quotes"]
+----
+{"status":"ok","service":"arbiter-hub","version":"0.1.0","backends_healthy":true}
+----
++
+The `backends_healthy` field reports `true` when all configured attestation backends respond to health checks.
+
+* Verify that the web interface container is serving:
++
+[subs="+quotes"]
+----
+$ *curl -s http://localhost:8080/ | head*
+----
++
+The response must return the Arbiter Hub single-page application HTML.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:deploying-arbiter-hub-on-bootc[Deploying Arbiter Hub as a bootc image]
+* xref:prerequisites-for-arbiter-hub[Prerequisites for Arbiter Hub]
+* xref:troubleshooting-arbiter-hub-deployment[Troubleshooting Arbiter Hub deployment]
+* xref:configuring-keylime-tpm-attestation[Configuring Keylime TPM attestation]

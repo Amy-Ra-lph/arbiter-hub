@@ -1,0 +1,129 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="managing-certificate-lifecycle-with-certmonger"]
+= Manage certificate lifecycle with certmonger
+
+[role="_abstract"]
+Request a TLS certificate for Arbiter Hub from the RHEL Identity Management (IdM) certificate authority and delegate its lifecycle to certmonger. Certmonger monitors the certificate, renews it before expiration, and reloads nginx so that the web interface and API keep serving without manual intervention.
+
+.Prerequisites
+
+* An existing IdM server with an integrated certificate authority is deployed.
+* The Hub node is enrolled as an IdM client and has a valid Kerberos ticket for the `admin` user. See xref:enrolling-arbiter-hub-nodes-in-idm[Enroll Arbiter Hub nodes in RHEL Identity Management].
+* The `HTTP/_<hub.example.com>_` service principal exists in IdM.
+* certmonger is installed and running on the Hub node:
++
+[subs="+quotes"]
+----
+# *systemctl status certmonger*
+----
+
+* nginx is configured to serve the certificate paths `/etc/pki/arbiter/server.crt` and `/etc/pki/arbiter/server.key`.
+
+.Procedure
+
+. Create the certificate directory:
++
+[subs="+quotes"]
+----
+# *mkdir -p /etc/pki/arbiter*
+----
+
+. Request the certificate and the key, and instruct certmonger to reload nginx after each renewal:
++
+[subs="+quotes"]
+----
+# *ipa-getcert request \
+    -w \
+    -k /etc/pki/arbiter/server.key \
+    -f /etc/pki/arbiter/server.crt \
+    -D _<hub.example.com>_ \
+    -K HTTP/_<hub.example.com>_ \
+    -N CN=_<hub.example.com>_ \
+    -C "systemctl reload nginx"*
+----
++
+Replace `_<hub.example.com>_` with the FQDN of the Hub node. The `-w` option blocks until the certificate is issued.
+
+. Confirm that the certificate is installed on the path nginx serves. The nginx server block references:
++
+[subs="+quotes"]
+----
+ssl_certificate     /etc/pki/arbiter/server.crt;
+ssl_certificate_key /etc/pki/arbiter/server.key;
+----
++
+No change is required when these paths are already in the nginx configuration. Reload nginx after the first certificate is issued:
++
+[subs="+quotes"]
+----
+# *systemctl reload nginx*
+----
+
++
+[NOTE]
+====
+The `-C "systemctl reload nginx"` renewal hook runs automatically on each renewal. Manual reloads are needed only for the initial certificate.
+====
+
+. Confirm that the IdM CA tracks the certificate and that renewal is scheduled:
++
+[subs="+quotes"]
+----
+# *ipa-getcert list -f /etc/pki/arbiter/server.crt*
+----
+
++
+[literal,subs="+quotes"]
+----
+Number of certificates and requests being tracked: 1.
+Request ID '20260113000000':
+    status: MONITORING
+ stuck: no
+    key pair storage: type=FILE,location='/etc/pki/arbiter/server.key'
+    certificate: type=FILE,location='/etc/pki/arbiter/server.crt'
+    CA: IPA
+    subject: CN=hub.example.com
+    issuer: CN=Certificate Authority,O=EXAMPLE.COM
+    expire status: ...
+----
+
+. When a certificate needs to be replaced, for example after a hostname change, stop tracking the old certificate first and then request a new one:
++
+[subs="+quotes"]
+----
+# *ipa-getcert stop-tracking -f /etc/pki/arbiter/server.crt*
+----
++
+Then repeat step 2 with the new values.
+
+.Verification
+
+* Verify that certmonger is monitoring the certificate:
++
+[subs="+quotes"]
+----
+# *ipa-getcert list -f /etc/pki/arbiter/server.crt | grep status*
+----
++
+The status must be `MONITORING`. A status of `SUBMITTING` or `CA_UNREACHABLE` indicates a problem with the IdM CA connection. See xref:troubleshooting-idm-integration[Troubleshooting IdM integration].
+
+* Verify the certificate expiration date:
++
+[subs="+quotes"]
+----
+# *openssl x509 -in /etc/pki/arbiter/server.crt -noout -enddate*
+----
+
+* Verify that nginx is serving the certificate:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<hub.example.com>_/ | head -1*
+----
+
+[role="_additional-resources"]
+.Additional resources
+* xref:idm-integration-for-arbiter-hub-overview[RHEL Identity Management integration for Arbiter Hub]
+* xref:enrolling-arbiter-hub-nodes-in-idm[Enroll Arbiter Hub nodes in RHEL Identity Management]
+* xref:troubleshooting-idm-integration[Troubleshooting IdM integration]

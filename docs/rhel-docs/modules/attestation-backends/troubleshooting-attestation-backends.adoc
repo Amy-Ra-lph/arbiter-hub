@@ -1,0 +1,129 @@
+:_mod-docs-content-type: REFERENCE
+
+[id="troubleshooting-attestation-backends"]
+= Troubleshooting attestation backends
+
+[role="_abstract"]
+Resolve common failures in the Keylime, cosign, Rekor, and Falco backends, and in the Event-Driven Ansible (EDA) remediation loop. Each symptom lists the likely cause and the corrective action, starting from the Hub aggregate health endpoints.
+
+.Prerequisites
+
+* The Hub API is running, and you can reach `GET /api/health` without authentication.
+* You have an authenticated session for `GET /api/backends`. See xref:accessing-arbiter-hub-web-interface[Accessing the Arbiter Hub web interface].
+* You have root or SSH access to the hub node and to the monitored workload nodes.
+
+== First diagnostic steps
+
+. Check the aggregate backend health:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<hub.example.com>_/api/health*
+----
++
+A `"backends_healthy":true` value with the expected `backend_count` confirms that every configured backend answered its health check.
+
+. Check per-backend health:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<hub.example.com>_/api/backends*
+----
++
+Each entry reports `healthy`, `last_check`, and a `detail` string that identifies the failure.
+
+== Backend symptoms
+
+[cols="2,2,3",options="header"]
+|===
+|Symptom |Cause |Solution
+
+|`backend_count` lower than expected, or a backend missing from `GET /api/backends`
+|The backend enablement environment variable is unset in the API container, or the value is malformed
+|Verify the Quadlet drop-in under `/etc/containers/systemd/arbiter-hub-api.container.d/` for the `ARBITER_*` variable of that backend, then run `systemctl daemon-reload` and `systemctl restart arbiter-hub-api`
+
+|`backends_healthy:false` with a Keylime connection error
+|The Keylime verifier or registrar is not running, or the mTLS credentials do not match
+|Run `systemctl status keylime_verifier keylime_registrar` on the hub node and check `journalctl -u keylime_verifier`. Confirm the values of `ARBITER_KEYLIME_VERIFIER_URL`, `ARBITER_KEYLIME_CA_CERT`, `ARBITER_KEYLIME_CLIENT_CERT`, and `ARBITER_KEYLIME_CLIENT_KEY`
+
+|`/var/lib/keylime/cv_ca/` does not exist after enabling the verifier
+|The verifier failed to start or is still generating certificates
+|Inspect `journalctl -u keylime_verifier`. Confirm `tls_dir = generate` in `/etc/keylime/verifier.conf` and restart the service
+
+|Registrar not listening on port 8891
+|The `keylime_registrar` service failed to start
+|Run `systemctl status keylime_registrar` and `journalctl -u keylime_registrar`. Confirm `ip = "0.0.0.0"` in `/etc/keylime/registrar.conf`
+
+|Keylime verdict `error` on an otherwise enrolled workload
+|The workload metadata lacks `keylime_agent_uuid`
+|Re-enroll the workload with `keylime_agent_uuid` and `keylime_agent_ip` metadata values. See xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation]
+
+|Keylime verdict `unavailable`
+|The verifier is unreachable from the Hub API container, or the request timed out
+|Verify the URL and port in `ARBITER_KEYLIME_VERIFIER_URL`. Confirm the certificate volume mount in the API drop-in and the mTLS file names under `/etc/arbiter/keylime/`
+
+|cosign backend missing from `GET /api/backends`
+|`ARBITER_COSIGN_PUBLIC_KEY` is unset, or the public key file does not exist at the configured path
+|Confirm `/etc/arbiter/cosign/cosign.pub` exists and the drop-in sets `ARBITER_COSIGN_PUBLIC_KEY=/etc/arbiter/cosign/cosign.pub`, then restart the API container
+
+|cosign verdict `fail` for a signed image
+|The image was signed with a different key, or the public key mounted in the container does not match the signing key
+|Run `cosign verify --key /etc/arbiter/cosign/cosign.pub _<image-reference>_` on the hub node. If verification fails locally, re-sign the image with the correct key
+
+|cosign verdict `unavailable` with a `cosign binary not found` detail
+|The cosign binary is not mounted into the Hub API container
+|Add `Volume=/usr/local/bin/cosign:/usr/local/bin/cosign:ro,Z` to the API drop-in and restart the container
+
+|cosign verification fails for a valid signature with `ARBITER_REKOR_URL` set
+|The signature is not present in the configured transparency log
+|Confirm the signature was pushed to the Rekor instance, or set `ARBITER_COSIGN_INSECURE_IGNORE_TLOG=true` for registries without Rekor access
+
+|Rekor verdict `unavailable`
+|The Rekor instance is unreachable or the `ARBITER_REKOR_URL` value is malformed
+|Test `curl _<https://rekor.example.com>_/api/v1/log` from the hub node. Confirm the URL in the API drop-in
+|===
+
+== Falco and EDA symptoms
+
+[cols="2,2,3",options="header"]
+|===
+|Symptom |Cause |Solution
+
+|Falco alert rejected with HTTP 401 `Invalid or missing webhook secret`
+|The `X-Arbiter-Webhook-Secret` header on alerts does not match `ARBITER_WEBHOOK_SECRET` on the hub
+|Set the same value in `/etc/falco/config.d/http-output.yaml` on the monitored node and in the hub API drop-in
+
+|Falco alert rejected with HTTP 403 `Alert source not in trusted IP list`
+|The source IP of the monitored node is not on `ARBITER_ALERT_TRUSTED_IPS`
+|Add the node IP address, comma-separated, to `ARBITER_ALERT_TRUSTED_IPS` in the hub API drop-in and restart the API container
+
+|Falco alert accepted but the workload does not fail
+|The alert priority is below the actionable set, the workload is not in the `healthy` state, or the container matches no registered workload
+|Only `Emergency`, `Alert`, `Critical`, `Error`, and `Warning` priorities are actionable and only `healthy` workloads transition to `failed`. Enroll the container as a workload with a `container_id` metadata value
+
+|`Arbiter Unexpected Process in Workload Container` triggers for a legitimate process
+|The rule allowlist on `/etc/falco/rules.d/arbiter-rules.yaml` lacks the process name
+|Extend the process allowlist in the rule file and restart `falco-modern-bpf`
+
+|The `arbiter-eda` service does not start
+|`ansible-rulebook` is not installed, or the rulebook or inventory path in the unit file is wrong
+|Verify `/usr/local/bin/ansible-rulebook` exists. Confirm the unit points at `/opt/arbiter-eda/rulebooks/attestation.yml` and `/var/lib/arbiter/eda/inventory/hosts.yml`. Check `journalctl -u arbiter-eda`
+
+|EDA receives no events after a workload fails
+|The webhook registration is missing, or the HMAC signature fails validation because the secrets differ
+|Verify the registration with `GET /api/webhooks`. Confirm the same secret is used for webhook registration and in the EDA environment (`ARBITER_WEBHOOK_SECRET`)
+
+|Remediation playbook does not run although events appear in the EDA log
+|The event does not match a rulebook condition, or the inventory lacks the target host
+|Check the rule conditions in `/opt/arbiter-eda/rulebooks/attestation.yml` against the event payload, and confirm the target host entry in `/var/lib/arbiter/eda/inventory/hosts.yml`
+|===
+
+[role="_additional-resources"]
+.Additional resources
+* xref:attestation-backends-overview[Understanding Arbiter Hub attestation backends]
+* xref:configuring-keylime-tpm-attestation[Configuring Keylime TPM attestation]
+* xref:configuring-cosign-container-signing[Configuring cosign container signing]
+* xref:configuring-rekor-transparency-log[Configuring the Rekor transparency log]
+* xref:configuring-falco-runtime-monitoring[Configuring Falco runtime monitoring]
+* xref:configuring-self-healing-remediation[Configuring self-healing remediation]
+* xref:troubleshooting-arbiter-hub-deployment[Troubleshooting Arbiter Hub deployment]

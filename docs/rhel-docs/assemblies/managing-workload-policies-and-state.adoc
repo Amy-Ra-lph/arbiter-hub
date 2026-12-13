@@ -1,0 +1,14 @@
+:_mod-docs-content-type: ASSEMBLY
+
+[id="managing-workload-policies-and-state"]
+= Managing workload policies and state
+
+[role="_abstract"]
+Configure the attestation policy layer of Arbiter Hub. The modules in this assembly describe the workload lifecycle state machine, how to create attestation policies, how to enroll and revoke workloads, how to gate secret release on attestation state, and how to read the audit trail that records every change.
+
+include::../modules/policy-management/workload-lifecycle-state-machine.adoc[leveloffset=+1,toc="no"]
+include::../modules/policy-management/creating-attestation-policies.adoc[leveloffset=+1,toc="no"]
+include::../modules/policy-management/managing-workload-enrollment-and-revocation.adoc[leveloffset=+1,toc="no"]
+include::../modules/policy-management/configuring-secret-release-gating.adoc[leveloffset=+1,toc="no"]
+include::../modules/policy-management/viewing-audit-trail.adoc[leveloffset=+1,toc="no"]
+include::../modules/policy-management/troubleshooting-policy-and-state.adoc[leveloffset=+1,toc="no"]

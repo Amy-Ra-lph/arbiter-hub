@@ -1,0 +1,130 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="configuring-self-healing-remediation"]
+= Configure self-healing remediation
+
+[role="_abstract"]
+Configure the Event-Driven Ansible (EDA) controller on the Arbiter Hub server so that workload state transitions trigger automated remediation. The controller receives signed state transition events from the Hub, matches them against rulebook conditions, and runs remediation playbooks that quarantine failed workloads, force re-attestation of stale workloads, and collect forensic evidence on critical Falco alerts.
+
+.Prerequisites
+
+* An Arbiter Hub server is deployed and running. See xref:deploying-arbiter-hub-on-bootc[Deploy Arbiter Hub as a bootc image] or xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* `ansible-rulebook` and Ansible are installed on the Hub server. The Arbiter Hub bootc image includes both.
+* You have `root` access on the Hub server.
+* You know the Hub webhook secret. On deployed systems, admin-generated secrets are stored at `/etc/arbiter/webhook-secret` with mode `600`.
+* Falco runtime monitoring is sending alerts to the Hub if you use the forensic collection rule. See xref:configuring-falco-runtime-monitoring[Configuring Falco runtime monitoring].
+
+.Procedure
+
+. Review the shipped rulebook at `/opt/arbiter-eda/rulebooks/attestation.yml`. The rulebook listens for events from the `arbiter_hub` source plugin and defines the following remediation rules:
++
+[options="header"]
+|===
+|Rule |Trigger condition |Playbook |Action
+
+|Quarantine on attestation failure
+|`state_transition` to `failed`
+|`playbooks/quarantine.yml`
+|Disconnects the workload container from its network and notifies the Hub with `POST /workloads/_<workload_id>_/remediate`
+
+|Re-attest stale workloads
+|`state_transition` to `stale`
+|`playbooks/re_attest.yml`
+|Forces re-attestation with `POST /workloads/_<workload_id>_/attest`
+
+|Forensic collection on critical Falco alert
+|`state_transition` to `failed` with Falco priority `Critical` or `Emergency`
+|`playbooks/forensic_collect.yml`
+|Collects `podman inspect` output and container logs into `/var/lib/arbiter/forensics/_<workload_id>_/` and archives them
+|===
+
+. Verify the EDA inventory on the Hub server at `/var/lib/arbiter/eda/inventory/hosts.yml`. The inventory defines the hosts that remediation playbooks target and provides the `arbiter_webhook_secret` playbook variable. On deployed systems, firstboot generates this file from the Hub configuration. The exact contents vary by deployment; inspect the file on your Hub server.
+
+. Verify the webhook secret is configured consistently. The EDA controller validates every event with the HMAC-SHA256 signature in the `X-Arbiter-Signature` header, using the secret from the `ARBITER_WEBHOOK_SECRET` environment variable of the `arbiter-eda` service. Confirm the unit environment:
++
+[subs="+quotes"]
+----
+# *systemctl cat arbiter-eda*
+----
++
+The output shows the service definition, including `Environment=ARBITER_WEBHOOK_SECRET`.
++
+[IMPORTANT]
+====
+The same secret value must be used by the Hub, the EDA controller, and any Falco agent sending alerts to the Hub. A mismatch causes webhook deliveries to fail authentication with HTTP status `401`.
+====
+
+. Enable and start the EDA controller:
++
+[subs="+quotes"]
+----
+# *systemctl enable --now arbiter-eda*
+----
++
+The `arbiter-eda` service runs `ansible-rulebook` with the shipped rulebook, the generated inventory, and the source plugin directory:
++
+[subs="+quotes"]
+----
+/usr/local/bin/ansible-rulebook \
+  --rulebook /opt/arbiter-eda/rulebooks/attestation.yml \
+  --inventory /var/lib/arbiter/eda/inventory/hosts.yml \
+  --source-dir /opt/arbiter-eda/plugins/event_source
+----
+
+. Register the EDA controller as a webhook target on the Hub API:
++
+[subs="+quotes"]
+----
+# *curl -X POST http://localhost:8400/api/webhooks \
+    -H "Content-Type: application/json" \
+    -H "Origin: http://localhost:8400" \
+    -d '{"url":"http://_<hub.example.com>_:5001/","events":["state_transition"],"secret":"_<webhook_secret>_","active":true}'*
+----
++
+Replace `_<hub.example.com>_` with the fully qualified domain name of the Hub server. Replace `_<webhook_secret>_` with the Hub webhook secret. A response of `200`, `201`, or `409` confirms the registration; `409` indicates the webhook was already registered.
++
+[WARNING]
+====
+Use the Hub host name in the `url` field, not `localhost`. The Hub API runs in a container, so a `localhost` URL points at the container itself and every webhook delivery fails.
+====
+
+. If remediation playbooks authenticate to the Hub API with a service account, confirm the `arbiter_service_password` variable in the inventory matches the `ARBITER_SERVICE_PASSWORD` configured on the Hub. The quarantine and re-attestation playbooks obtain a bearer token from `/auth/local` before calling the workload remediation and attestation endpoints.
+
+.Verification
+
+* Verify that the EDA controller is running:
++
+[subs="+quotes"]
+----
+# *systemctl status arbiter-eda*
+----
++
+The service must show `active (running)`.
+
+* Verify that the source plugin is listening:
++
+[subs="+quotes"]
+----
+# *journalctl -u arbiter-eda | grep listening*
+----
++
+[literal,subs="+quotes"]
+----
+arbiter-hub EDA source listening on 0.0.0.0:5001
+----
+
+* Verify that the webhook registration exists:
++
+[subs="+quotes"]
+----
+# *curl -s http://localhost:8400/api/webhooks*
+----
++
+The output lists the registered webhooks, including the `http://_<hub.example.com>_:5001/` endpoint with the `state_transition` event type and `active` status.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:workload-lifecycle-state-machine[Workload lifecycle state machine]
+* xref:configuring-falco-runtime-monitoring[Configuring Falco runtime monitoring]
+* xref:viewing-audit-trail[Viewing the audit trail]
+* xref:troubleshooting-satellite-integration[Troubleshooting Satellite integration]

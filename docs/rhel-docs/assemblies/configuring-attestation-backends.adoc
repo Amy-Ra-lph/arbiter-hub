@@ -1,0 +1,14 @@
+:_mod-docs-content-type: ASSEMBLY
+
+[id="configuring-attestation-backends"]
+= Configuring attestation backends
+
+[role="_abstract"]
+Configure the attestation backends that Arbiter Hub consults for workload trust decisions: Keylime TPM attestation, cosign container signing, the Rekor transparency log, and Falco runtime monitoring with Event-Driven Ansible remediation. The set concludes with a troubleshooting reference built on the Hub health endpoints.
+
+include::../modules/attestation-backends/attestation-backends-overview.adoc[leveloffset=+1,toc="no"]
+include::../modules/attestation-backends/configuring-keylime-tpm-attestation.adoc[leveloffset=+1,toc="no"]
+include::../modules/attestation-backends/configuring-cosign-container-signing.adoc[leveloffset=+1,toc="no"]
+include::../modules/attestation-backends/configuring-rekor-transparency-log.adoc[leveloffset=+1,toc="no"]
+include::../modules/attestation-backends/configuring-falco-runtime-monitoring.adoc[leveloffset=+1,toc="no"]
+include::../modules/attestation-backends/troubleshooting-attestation-backends.adoc[leveloffset=+1,toc="no"]

@@ -1,0 +1,108 @@
+:_mod-docs-content-type: REFERENCE
+
+[id="troubleshooting-policy-and-state"]
+= Troubleshooting policies and workload state
+
+[role="_abstract"]
+Diagnose workload state problems, policy evaluation failures, and Key Broker Service (KBS) secret release issues. Each entry lists an observed symptom, the most common cause, and the corresponding solution.
+
+.Prerequisites
+
+* Arbiter Hub is deployed and the Hub API is reachable. See xref:deploying-arbiter-hub-on-bootc[Deploying Arbiter Hub as a bootc image] or xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* You have an authentication token with the `read_workload` permission to inspect workloads, and `read_audit` to inspect the audit log.
+
+== Workload state problems
+
+[cols="2,3,4"]
+|===
+|Symptom |Likely cause |Solution
+
+|Workload stays in `attesting` indefinitely
+|An attestation backend is unreachable or returns errors, so no verdict arrives and the transition to `healthy` never happens.
+|Check backend health with the Hub health endpoint and confirm the backend services are running. See xref:troubleshooting-attestation-backends[Troubleshooting attestation backends]. If the workload later moves to `stale` with the justification `stuck in ATTESTING, TTL expired`, the backend never answered within the workload TTL.
+
+|Workload never transitions to `stale` although the TTL passed
+|The staleness scheduler only evaluates workloads with at least one successful attestation. A workload that has never attested has no `last_attested_at` timestamp and is never marked stale.
+|Trigger attestation for the workload so it produces its first attestation record. If none of the workloads go stale in a multi-server deployment, verify that another Hub node is not holding the scheduler advisory lock permanently, for example a stopped node with an open PostgreSQL session.
+
+|Workload goes `stale` repeatedly
+|The workload re-attest cycle takes longer than the configured `stale_ttl_seconds`.
+|Increase `stale_ttl_seconds` on the workload, between 60 and 604800 seconds, through a `PATCH` request to the `/workloads/_<workload-id>_` endpoint or the Hub UI. A revocation with reason `staleness_exceeded` indicates the `staleness-revocation` seed policy threshold was reached.
+
+|API returns HTTP `409` on a state change
+|The requested transition is not valid in the state machine. Revoked is terminal, and `failed` must pass through `under_remediation` and `attesting` before returning to `healthy`.
+|Check the workload state and follow the valid transition graph. See xref:workload-lifecycle-state-machine[Workload lifecycle state machine]. Re-enroll a fresh workload to replace a revoked one.
+
+|API returns HTTP `404` for a workload the caller owns
+|Scope filtering hides workloads outside the caller scope. Callers without an administrator role only see workloads whose principal matches their scope.
+|Confirm the caller principal matches the workload principal, or use an account with the `attestation-admin` role.
+|===
+
+== Policy problems
+
+[cols="2,3,4"]
+|===
+|Symptom |Likely cause |Solution
+
+|Policy request returns HTTP `403`
+|The caller lacks the `create_policy` or `update_policy` permission.
+|Use an account with the `policy-editor` or `attestation-admin` role in RHEL Identity Management (IdM).
+
+|Policy request returns HTTP `400`
+|The request body does not match the policy schema. The `name` and `policy_content` fields are required.
+|Verify the JSON body includes `name`, `policy_type`, `policy_content`, and optionally `scope` and `active`. Compare with the seed policies in `deploy/seed/policies.json` in the Arbiter Hub repository.
+
+|Policy rule never matches
+|Rule `require` keys are compared against the evaluation context values; a mismatch denies access with `no matching policy for action`.
+|Verify the `require` values match the runtime context, for example `workload_state` and `attestation_age` for `kbs_release`. Use `attestation_age_max` instead of a fixed age comparison.
+|===
+
+== Secret release problems
+
+[cols="2,3,4"]
+|===
+|Symptom |Likely cause |Solution
+
+|Secret retrieval returns `workload state is _<state>_, must be healthy`
+|The workload is not in the `required_state` configured on the secret.
+|Bring the workload back to `healthy` through re-attestation, or store the secret with a different `required_state`. See xref:configuring-secret-release-gating[Configuring secret release gating].
+
+|Secret retrieval says the attestation age exceeds the maximum
+|More time has passed since `last_attested_at` than the maximum attestation age, which defaults to 3600 seconds and is set with the `ARBITER_KBS_MAX_ATTESTATION_AGE` environment variable.
+|Trigger a new attestation for the workload, or raise the maximum attestation age for workloads with slow attestation cycles.
+
+|Secret retrieval returns `caller is not a registered workload`
+|The requesting token does not authenticate as a principal that matches a registered workload.
+|Verify the token principal matches the `ipa_principal` of a registered workload.
+
+|Secret storage or retrieval returns an error that names `/etc/arbiter/kbs.key`
+|The KBS encryption key file is missing or shorter than 16 bytes.
+|Create the key file with `openssl rand -base64 32 > /etc/arbiter/kbs.key` and `chmod 600`, set `ARBITER_KBS_ENCRYPTION_KEY_FILE` if a different path is configured, and restart the API.
+|===
+
+== Audit trail problems
+
+[cols="2,3,4"]
+|===
+|Symptom |Likely cause |Solution
+
+|Audit query returns fewer records than expected
+|The `actor` or `action` filter is narrower than intended.
+|Remove the filters or increase `count` up to 100 and page through results with `startIndex`.
+
+|Audit log shows gaps after a Hub restart
+|The PostgreSQL database was unavailable and the API could not write audit rows.
+|Check the PostgreSQL logs and connectivity from the Hub API container. Operations that fail to commit leave no audit rows; repeat the operation after restoring the database connection.
+
+|CSV export contains no rows
+|The Audit log page had no records loaded when the export started.
+|Reload the *Audit log* page so records are displayed, then click *Export CSV* again. See xref:viewing-audit-trail[Viewing the audit trail].
+|===
+
+[role="_additional-resources"]
+.Additional resources
+* xref:workload-lifecycle-state-machine[Workload lifecycle state machine]
+* xref:creating-attestation-policies[Creating attestation policies]
+* xref:configuring-secret-release-gating[Configuring secret release gating]
+* xref:troubleshooting-arbiter-hub-deployment[Troubleshooting Arbiter Hub deployment]
+* xref:troubleshooting-attestation-backends[Troubleshooting attestation backends]

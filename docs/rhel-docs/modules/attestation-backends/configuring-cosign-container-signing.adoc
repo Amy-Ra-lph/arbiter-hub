@@ -1,0 +1,127 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="configuring-cosign-container-signing"]
+= Configuring cosign container signing
+
+[role="_abstract"]
+Generate the cosign signing key pair that Arbiter Hub trusts, sign container images with the private key, and enable the cosign backend. The Hub then verifies the image reference of each attested workload against signatures made with the matching public key.
+
+.Prerequisites
+
+* The `cosign` binary, version 2.4 or later, is installed at `/usr/local/bin/cosign` on the hub node and is 0644-readable by the Hub API container user.
+* The Hub API is running. See xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* The images to attest are pushed to a container registry reachable from the hub node.
+* You have root access on the hub node.
+
+.Procedure
+
+. Verify the cosign binary and its version:
++
+[subs="+quotes"]
+----
+$ *cosign version*
+----
++
+[literal,subs="+quotes"]
+----
+GitVersion: v2.4.0
+...
+----
+
+. Generate the signing key pair:
++
+[subs="+quotes"]
+----
+# *mkdir -p /etc/arbiter/cosign*
+# *COSIGN_PASSWORD="" cosign generate-key-pair --output-key-prefix=/etc/arbiter/cosign/cosign*
+# *chmod 600 /etc/arbiter/cosign/cosign.key*
+# *chmod 644 /etc/arbiter/cosign/cosign.pub*
+----
++
+The command writes the private key to `/etc/arbiter/cosign/cosign.key` and the public key to `/etc/arbiter/cosign/cosign.pub`.
++
+[NOTE]
+====
+The example uses an empty passphrase for an unattended deployment. For production deployments, replace the empty `COSIGN_PASSWORD` value with a strong passphrase and protect the private key.
+====
+
+. Expose the public key and the cosign binary to the Hub API container through a Quadlet drop-in. Create the file `/etc/containers/systemd/arbiter-hub-api.container.d/cosign.conf`:
++
+[subs="+quotes"]
+----
+[Container]
+Environment=ARBITER_COSIGN_PUBLIC_KEY=/etc/arbiter/cosign/cosign.pub
+Volume=/etc/arbiter/cosign:/etc/arbiter/cosign:ro,Z
+Volume=/usr/local/bin/cosign:/usr/local/bin/cosign:ro,Z
+----
+
+. Optional: adjust the cosign backend behavior with additional environment variables in the same drop-in:
++
+[subs="+quotes"]
+----
+[Container]
+Environment=ARBITER_COSIGN_BINARY=cosign
+Environment=ARBITER_COSIGN_INSECURE_IGNORE_TLOG=true
+Environment=ARBITER_COSIGN_ALLOW_HTTP_REGISTRY=true
+Environment=ARBITER_REKOR_URL=_<https://rekor.example.com>_
+Environment=ARBITER_RHTAS_FULCIO_URL=_<https://fulcio.example.com>_
+Environment=ARBITER_RHTAS_TUF_ROOT=_<tuf_root>_
+----
++
+Replace `_<https://rekor.example.com>_` with the URL of the Rekor transparency log instance, `_<https://fulcio.example.com>_` with the Fulcio certificate authority URL, and `_<tuf_root>_` with the TUF root path. `ARBITER_COSIGN_INSECURE_IGNORE_TLOG=true` skips transparency log checks during verification and suits registries without Rekor access. See xref:configuring-rekor-transparency-log[Configuring the Rekor transparency log].
+
+. Reload the systemd manager and restart the Hub API:
++
+[subs="+quotes"]
+----
+# *systemctl daemon-reload*
+# *systemctl restart arbiter-hub-api*
+----
+
+. Sign each container image you want the Hub to accept:
++
+[subs="+quotes"]
+----
+$ *COSIGN_PASSWORD="_<passphrase>_" cosign sign --key /etc/arbiter/cosign/cosign.key _<quay.io/example/workload:tag>_*
+----
++
+Replace `_<passphrase>_` with the key passphrase, empty if the key pair was generated without a passphrase. Replace `_<quay.io/example/workload:tag>_` with the full image reference of the workload image. Repeat for every image reference used by attested workloads.
++
+[NOTE]
+====
+cosign enrollment and revocation are no-ops in the Hub. Verification runs on demand against the workload image reference, and signatures are permanent.
+====
+
+. Enroll workloads with their image reference set as the workload `artifact_ref` value, so the cosign backend can verify them. See xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation].
+
+.Verification
+
+* Verify the image signature locally with the public key:
++
+[subs="+quotes"]
+----
+$ *cosign verify --key /etc/arbiter/cosign/cosign.pub _<quay.io/example/workload:tag>_*
+----
++
+[literal,subs="+quotes"]
+----
+Verification for _<quay.io/example/workload:tag>_ --
+The following checks were performed on each of these signatures:
+...
+----
+
+* Verify that the Hub API reports the cosign backend as healthy:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<hub.example.com>_/api/health*
+----
+
+* Verify per-backend health with an authenticated request to `https://_<hub.example.com>_/api/backends`. The cosign entry must show `"healthy":true` with a detail string that contains the cosign version and `key loaded` when the public key is configured.
+
+[role="_additional-resources"]
+.Additional resources
+* xref:attestation-backends-overview[Understanding Arbiter Hub attestation backends]
+* xref:configuring-rekor-transparency-log[Configuring the Rekor transparency log]
+* xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation]
+* xref:troubleshooting-attestation-backends[Troubleshooting attestation backends]

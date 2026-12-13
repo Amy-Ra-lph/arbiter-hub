@@ -1,0 +1,12 @@
+:_mod-docs-content-type: ASSEMBLY
+
+[id="integrating-arbiter-hub-with-satellite"]
+= Integrating Arbiter Hub with Satellite
+
+[role="_abstract"]
+Surface Arbiter Hub workload attestation status inside Red Hat Satellite with the foreman_arbiter plugin, and configure Event-Driven Ansible remediation so that workload state transitions trigger automated quarantine, re-attestation, and forensic collection.
+
+include::../modules/satellite-integration/satellite-integration-overview.adoc[leveloffset=+1,toc="no"]
+include::../modules/satellite-integration/installing-foreman-arbiter-plugin.adoc[leveloffset=+1,toc="no"]
+include::../modules/satellite-integration/configuring-self-healing-remediation.adoc[leveloffset=+1,toc="no"]
+include::../modules/satellite-integration/troubleshooting-satellite-integration.adoc[leveloffset=+1,toc="no"]

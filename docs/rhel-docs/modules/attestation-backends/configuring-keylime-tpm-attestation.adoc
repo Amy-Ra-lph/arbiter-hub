@@ -1,0 +1,127 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="configuring-keylime-tpm-attestation"]
+= Configuring Keylime TPM attestation
+
+[role="_abstract"]
+Configure the Keylime verifier and registrar on the hub node, provision the mutual TLS (mTLS) client credentials for the Hub API, and enable the Keylime backend. Workloads enrolled with a Keylime agent are then attested periodically through the Keylime verifier API.
+
+.Prerequisites
+
+* The `keylime-verifier`, `keylime-registrar`, and `tpm2-tools` packages are installed on the hub node.
+* Attested workloads run a Keylime agent with a Trusted Platform Module (TPM) 2.0 device, or a software TPM (`swtpm`) for virtual machines.
+* The Hub API is running. See xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers] or xref:deploying-arbiter-hub-on-bootc[Deploy Arbiter Hub as a bootc image].
+* You have root access on the hub node.
+* During the bootc deployment flow, the firstboot service performs the steps in this procedure automatically. Follow this procedure manually only for container or bare-metal deployments.
+
+.Procedure
+
+. Enable automatic TLS certificate generation and bind the Keylime services on all interfaces. Set the following values in both `/etc/keylime/verifier.conf` and `/etc/keylime/registrar.conf`:
++
+[subs="+quotes"]
+----
+tls_dir = generate
+ip = "0.0.0.0"
+----
++
+Keylime generates the verifier CA and mTLS client credentials in `/var/lib/keylime/cv_ca/` on first start.
+
+. Enable the Keylime verifier and wait for the TLS credentials:
++
+[subs="+quotes"]
+----
+# *systemctl enable --now keylime_verifier*
+----
++
+Verify the generated credentials:
++
+[subs="+quotes"]
+----
+# *ls /var/lib/keylime/cv_ca*
+----
++
+[literal,subs="+quotes"]
+----
+cacert.crt  client-cert.crt  client-private.pem
+----
+
+. Enable the Keylime registrar and verify that it listens on port 8891:
++
+[subs="+quotes"]
+----
+# *systemctl enable --now keylime_registrar*
+# *ss -tlnp | grep ':8891'*
+----
+
+. Stage the Keylime credentials under the file names the Hub API expects:
++
+[subs="+quotes"]
+----
+# *mkdir -p /etc/arbiter/keylime*
+# *cp /var/lib/keylime/cv_ca/cacert.crt /etc/arbiter/keylime/ca.crt*
+# *cp /var/lib/keylime/cv_ca/client-cert.crt /etc/arbiter/keylime/client.crt*
+# *cp /var/lib/keylime/cv_ca/client-private.pem /etc/arbiter/keylime/client.key*
+# *chmod 600 /etc/arbiter/keylime/client.key*
+----
+
+. Expose the Keylime verifier and mTLS credentials to the Hub API container through a Quadlet drop-in. Create the file `/etc/containers/systemd/arbiter-hub-api.container.d/keylime.conf`:
++
+[subs="+quotes"]
+----
+[Container]
+Environment=ARBITER_KEYLIME_VERIFIER_URL=https://_<hub.example.com>_:8881
+Environment=ARBITER_KEYLIME_CA_CERT=/etc/arbiter/keylime/ca.crt
+Environment=ARBITER_KEYLIME_CLIENT_CERT=/etc/arbiter/keylime/client.crt
+Environment=ARBITER_KEYLIME_CLIENT_KEY=/etc/arbiter/keylime/client.key
+Environment=ARBITER_KEYLIME_REGISTRAR_URL=https://_<hub.example.com>_:8891
+Volume=/etc/arbiter/keylime:/etc/arbiter/keylime:ro,Z
+----
++
+Replace `_<hub.example.com>_` with the fully qualified domain name of the hub node. The registrar environment variable is optional. Omit it to skip registrar lookups during enrollment.
+
+. Reload the systemd manager and restart the Hub API:
++
+[subs="+quotes"]
+----
+# *systemctl daemon-reload*
+# *systemctl restart arbiter-hub-api*
+----
+
+. Enroll workloads with Keylime agent metadata. Each attested workload carries a `keylime_agent_uuid` value that identifies its Keylime agent, plus a `keylime_agent_ip` value and an optional `keylime_agent_port` value. The default agent port is 9002. See xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation].
++
+[NOTE]
+====
+When the Hub enrolls an agent that the verifier already knows, it queries the existing agent state first. Agents in a healthy operational state, such as `Get Quote` or `Provide V`, keep their enrollment. Agents in an unhealthy state are deleted and re-enrolled.
+====
+
+.Verification
+
+* Verify that the Hub API reports the Keylime backend as healthy:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<hub.example.com>_/api/health*
+----
++
+[literal,subs="+quotes"]
+----
+{"status":"ok","service":"arbiter-hub","version":"0.1.0","node_id":"_<hub.example.com>_","backends_healthy":true,"backend_count":1}
+----
++
+Replace `_<hub.example.com>_` with the hub node domain name. The response must show `"backends_healthy":true` and must include the Keylime backend in the backend count.
+
+* Verify per-backend health with an authenticated request to `https://_<hub.example.com>_/api/backends`. The Keylime entry must show `"healthy":true` with a detail string of the form `verifier reachable, _<N>_ agents`.
+
+* Verify that the registrar is listening:
++
+[subs="+quotes"]
+----
+# *ss -tlnp | grep ':8891'*
+----
+
+[role="_additional-resources"]
+.Additional resources
+* xref:attestation-backends-overview[Understanding Arbiter Hub attestation backends]
+* xref:managing-workload-enrollment-and-revocation[Managing workload enrollment and revocation]
+* xref:workload-lifecycle-state-machine[Understanding the workload lifecycle state machine]
+* xref:troubleshooting-attestation-backends[Troubleshooting attestation backends]

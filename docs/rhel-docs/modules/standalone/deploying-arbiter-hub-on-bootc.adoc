@@ -1,0 +1,213 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="deploying-arbiter-hub-on-bootc"]
+= Deploy Arbiter Hub as a bootc image
+
+[role="_abstract"]
+Build and deploy the Arbiter Hub attestation control plane as a bootc image. The image includes the Hub API, PostgreSQL database, Keylime verifier and registrar, cosign container signing, Event-Driven Ansible remediation, nginx reverse proxy, and automatic enrollment against an existing RHEL Identity Management server.
+
+.Prerequisites
+
+* An existing RHEL Identity Management (IdM) server is deployed and reachable from the network where the Arbiter Hub node will run.
+* You have the IdM `admin` password.
+* The target hypervisor supports QEMU/KVM virtual machines.
+* Podman 5.0 or later is installed on the build system.
+* The build system has network access to `quay.io` to pull the base bootc image.
+* If you plan to use Keylime TPM attestation, the target system has a TPM 2.0 device or uses `swtpm` for virtual TPM.
+
+.Procedure
+
+. Clone the Arbiter Hub repository and change to the repository root:
++
+[subs="+quotes"]
+----
+$ *git clone https://github.com/Amy-Ra-lph/arbiter-hub.git*
+$ *cd arbiter-hub*
+----
+
+. Build the Arbiter Hub server bootc image:
++
+[subs="+quotes"]
+----
+$ *podman build -t quay.io/rhel-security/arbiter-bootc:arbiter-server \
+    -f deploy/bootc/Containerfile.arbiter-server .*
+----
++
+The build installs the IPA client, nginx, certmonger, Keylime verifier, Keylime registrar, cosign, ansible-rulebook, and all Quadlet container units into the image.
+
+. Convert the container image to a qcow2 disk image:
++
+[subs="+quotes"]
+----
+# *sudo podman run --rm -it --privileged --pull=newer \
+    -v ./output:/output \
+    quay.io/centos-bootc/bootc-image-builder:latest \
+    --type qcow2 quay.io/rhel-security/arbiter-bootc:arbiter-server*
+----
++
+The disk image is written to `./output/qcow2/disk.qcow2`.
+
+. Create the server configuration file. This file is injected into the virtual machine through cloud-init `write_files` at `/etc/arbiter/server.env`:
++
+[subs="+quotes"]
+----
+IPA_SERVER=_<idm.example.com>_
+IPA_DOMAIN=_<example.com>_
+IPA_ADMIN_PASSWORD=_<your_ipa_admin_password>_
+
+ARBITER_DEPLOYMENT_MODE=demo
+KEYLIME_ENABLED=true
+COSIGN_ENABLED=true
+EDA_ENABLED=true
+
+API_PORT=8400
+UI_PORT=8080
+EDA_PORT=5001
+----
++
+Replace `_<idm.example.com>_` with the FQDN of your IdM server. Replace `_<example.com>_` with your IPA domain. Replace `_<your_ipa_admin_password>_` with the IdM admin password.
++
+[IMPORTANT]
+====
+Set `ARBITER_DEPLOYMENT_MODE=production` for production deployments. Production mode requires sealed secrets in `/etc/arbiter/secrets/*.cred` encrypted with `systemd-creds` and refuses known demo credentials.
+====
+
+. Create a cloud-init user data file to inject the configuration:
++
+[subs="+quotes"]
+----
+$ *vi cloud-init-userdata.yaml*
+----
++
+[subs="+quotes"]
+----
+#cloud-config
+write_files:
+  - path: /etc/arbiter/server.env
+    permissions: '0600'
+    content: |
+      IPA_SERVER=_<idm.example.com>_
+      IPA_DOMAIN=_<example.com>_
+      IPA_ADMIN_PASSWORD=_<your_ipa_admin_password>_
+      ARBITER_DEPLOYMENT_MODE=demo
+      KEYLIME_ENABLED=true
+      COSIGN_ENABLED=true
+      EDA_ENABLED=true
+----
+
+. Deploy the qcow2 image on your hypervisor. For example, using `virt-install`:
++
+[subs="+quotes"]
+----
+# *virt-install \
+    --name arbiter-hub \
+    --memory 4096 \
+    --vcpus 2 \
+    --disk path=./output/qcow2/disk.qcow2 \
+    --import \
+    --os-variant fedora-eln \
+    --cloud-init user-data=cloud-init-userdata.yaml \
+    --network network=default*
+----
+
+. Wait for the firstboot service to complete. The firstboot service runs automatically on the first boot and performs the following steps:
++
+--
+.. Enrolls the system as an IPA client against the IdM server.
+.. Requests a TLS certificate from the IdM CA through certmonger.
+.. Configures a SPNEGO service principal and keytab for Kerberos authentication.
+.. Starts the Keylime verifier and registrar.
+.. Generates a cosign signing keypair.
+.. Runs database migrations and starts the Hub API, MCP server, and UI containers.
+.. Seeds attestation policies and trust profiles.
+.. Generates enrollment tokens for workload registration.
+.. Redacts the IPA admin password from the configuration file.
+--
++
+Monitor the firstboot progress:
++
+[subs="+quotes"]
+----
+# *journalctl -u arbiter-server-firstboot -f*
+----
++
+Firstboot is complete when you see `Arbiter Server firstboot complete`.
+
+. Open the firewall ports for the Hub services:
++
+[subs="+quotes"]
+----
+# *firewall-cmd --permanent --add-service=https*
+# *firewall-cmd --permanent --add-port=8080/tcp*
+# *firewall-cmd --reload*
+----
+
+.Verification
+
+* Verify that the Hub API is healthy:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<hub.example.com>_/api/health*
+----
++
+[literal,subs="+quotes"]
+----
+{"status":"ok","service":"arbiter-hub","version":"0.1.0","node_id":"_<hub>_","backends_healthy":true,"backend_count":_<N>_}
+----
+
+* Verify that all Quadlet containers are running:
++
+[subs="+quotes"]
+----
+# *systemctl status arbiter-hub-db arbiter-hub-api arbiter-hub-mcp arbiter-hub-ui*
+----
++
+All four services must show `active (running)`.
+
+* Verify that nginx is serving the UI and proxying the API:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<hub.example.com>_:8080/*
+----
++
+The response must return the Arbiter Hub React SPA HTML.
+
+* Verify that the IPA enrollment completed:
++
+[subs="+quotes"]
+----
+# *ipa-client-install --check*
+----
++
+The command must report that the IPA client is already configured.
+
+* Verify that certmonger is tracking the TLS certificate:
++
+[subs="+quotes"]
+----
+# *ipa-getcert list -f /etc/pki/arbiter/server.crt*
+----
++
+The output must show `status: MONITORING` and a valid expiration date.
+
+* Verify that enrollment tokens were generated:
++
+[subs="+quotes"]
+----
+# *ls /etc/arbiter/enrollment-tokens/*
+----
++
+[literal,subs="+quotes"]
+----
+sovereign.token  untrusted.token  verified.token
+----
+
+[role="_additional-resources"]
+.Additional resources
+* xref:arbiter-hub-overview[Arbiter Hub overview]
+* xref:configuring-keylime-tpm-attestation[Configuring Keylime TPM attestation]
+* xref:enrolling-arbiter-hub-nodes-in-idm[Enrolling Arbiter Hub nodes in RHEL Identity Management]
+* xref:configuring-spnego-authentication[Configuring SPNEGO authentication]
+* xref:troubleshooting-arbiter-hub-deployment[Troubleshooting Arbiter Hub deployment]

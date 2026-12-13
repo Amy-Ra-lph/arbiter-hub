@@ -1,0 +1,75 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="accessing-arbiter-hub-web-interface"]
+= Access the Arbiter Hub web interface
+
+[role="_abstract"]
+Use the Arbiter Hub web interface to view workload attestation status, manage policies, inspect backends, and read the audit trail. The interface is a React 18 and PatternFly 6 single-page application (SPA) served by the `arbiter-hub-ui` container and exposed through the nginx reverse proxy on port 443.
+
+.Prerequisites
+
+* Arbiter Hub is deployed and nginx is proxying the UI and API. See xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* The Hub node is enrolled in RHEL Identity Management (IdM) and the SPNEGO keytab is configured. See xref:configuring-spnego-authentication[Configuring SPNEGO authentication].
+* A Kerberos ticket-granting ticket is available for your IdM user account.
+* Your browser supports Kerberos SPNEGO negotiation, or you use the service-account password fallback.
+
+.Procedure
+
+. Obtain a Kerberos ticket on your workstation:
++
+[subs="+quotes"]
+----
+$ *kinit _<username>_*
+----
+
+. Open the Hub URL in a browser:
++
+[literal,subs="+quotes"]
+----
+https://_<hub.example.com>_/
+----
++
+Replace `_<hub.example.com>_` with the FQDN of the Hub host. nginx terminates TLS on port 443 and serves the web interface. The UI and API ports are bound to localhost on the Hub node and are not directly reachable from remote systems.
+
+. Authenticate. The browser negotiates Kerberos SPNEGO authentication using the `HTTP/` service principal of the Hub host. If SPNEGO negotiation is unavailable, the login page accepts the Hub service account password as a fallback.
+
+. Navigate the interface. The main pages are:
++
+[cols="1,3"]
+|===
+|Page |Purpose
+
+|Dashboard |Summary of workload states, backend health, and recent events
+|Workloads |Filterable list of all enrolled workloads
+|WorkloadDetail |Attestation verdicts, state history, and TTL for one workload
+|Backends |Health and configuration status of each attestation backend
+|Policies |Attestation policies and trust profiles
+|AuditLog |Timeline of every state transition, policy change, and secret access
+|History |Longer-term state transition history
+|KBSSecrets |Secret-release activity through the Key Broker Service (KBS)
+|Federation |Topology view of the attestation federation
+|Vulnerabilities |CVE exposure tracked per workload
+|===
+
+.Verification
+
+* Verify that the web interface loads and your identity is displayed in the navigation bar.
+
+* Verify that the API is reachable through the same host:
++
+[subs="+quotes"]
+----
+$ *curl -sk https://_<hub.example.com>_/api/health*
+----
++
+[literal,subs="+quotes"]
+----
+{"status":"ok","service":"arbiter-hub","version":"0.1.0"}
+----
+
+[role="_additional-resources"]
+.Additional resources
+* xref:configuring-spnego-authentication[Configuring SPNEGO authentication]
+* xref:enrolling-arbiter-hub-nodes-in-idm[Enrolling Arbiter Hub nodes in RHEL Identity Management]
+* xref:configuring-arbiter-hub-ctl[Configure and use arbiter-hub-ctl]
+* xref:troubleshooting-arbiter-hub-deployment[Troubleshooting Arbiter Hub deployment]

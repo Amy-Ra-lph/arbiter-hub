@@ -1,0 +1,109 @@
+:_mod-docs-content-type: PROCEDURE
+
+[id="installing-foreman-arbiter-plugin"]
+= Install the foreman_arbiter plugin
+
+[role="_abstract"]
+Install the foreman_arbiter plugin on a Red Hat Satellite server or a Foreman server, configure its connection to Arbiter Hub, and register the Satellite webhook endpoint so the Hub delivers attestation events. After installation, attestation status appears on host detail pages and on the attestation dashboard.
+
+[NOTE]
+====
+The foreman_arbiter plugin is under active development and not yet released. These instructions target the plugin as developed in its upstream repository.
+====
+
+.Prerequisites
+
+* Red Hat Satellite 6.20 or later, or Foreman 3.9 or later, is installed and running.
+* Ruby 3.1 or later is installed on the Satellite server.
+* The Satellite server can reach the Arbiter Hub API over HTTPS, typically port 443.
+* An Arbiter Hub deployment is running. See xref:deploying-arbiter-hub-on-bootc[Deploy Arbiter Hub as a bootc image] or xref:deploying-arbiter-hub-in-containers[Deploying Arbiter Hub in containers].
+* You know the Hub webhook secret (`WEBHOOK_SECRET`) configured on the Arbiter Hub server. See xref:configuring-falco-runtime-monitoring[Configuring Falco runtime monitoring].
+* You have `root` access on the Satellite server and on the Arbiter Hub server.
+* The Satellite server is registered to a repository that provides the `rubygem-foreman_arbiter` package. The foreman_arbiter plugin is under active development; check the upstream repository for the latest packaging instructions.
+
+.Procedure
+
+. On the Satellite server, install the plugin package:
++
+[subs="+quotes"]
+----
+# *dnf install rubygem-foreman_arbiter*
+----
+
+. Apply the plugin with the installer:
++
+[subs="+quotes"]
+----
+# *foreman-installer*
+----
++
+The installer detects the installed plugin and loads it on the next service restart.
+
+. Run the plugin database migrations:
++
+[subs="+quotes"]
+----
+# *foreman-rake db:migrate*
+----
++
+The migrations create the tables that store attestation events and per-host sub-status records.
+
+. In the Satellite web UI, navigate to *Administer > Settings > Arbiter Hub* and configure the connection to Arbiter Hub:
++
+[options="header"]
+|===
+|Setting |Value |Description
+
+|`arbiter_hub_url`
+|`https://_<hub.example.com>_`
+|Base URL of the Arbiter Hub API
+
+|`arbiter_webhook_secret`
+|_<webhook_secret>_
+|Shared HMAC-SHA256 secret, identical to the Hub `WEBHOOK_SECRET`
+
+|`arbiter_host_match_field`
+|`ipa_principal` or `fqdn`
+|Field used to match Hub workloads to Satellite hosts
+|===
++
+Replace `_<hub.example.com>_` with the fully qualified domain name of your Arbiter Hub server. Replace `_<webhook_secret>_` with the Hub webhook secret. Set `arbiter_host_match_field` to the identifier your workloads register with: `ipa_principal` matches workloads by Kerberos principal, `fqdn` matches by fully qualified domain name.
+
+. On the Arbiter Hub server, register the Satellite webhook endpoint. The Hub API runs in a container, so run the command from the Hub server and address Satellite by its host name:
++
+[subs="+quotes"]
+----
+# *curl -X POST http://localhost:8400/api/webhooks \
+    -H "Content-Type: application/json" \
+    -H "Origin: http://localhost:8400" \
+    -d '{"url":"https://_<satellite.example.com>_/foreman_arbiter/webhook","events":["state_transition"],"secret":"_<webhook_secret>_","active":true}'*
+----
++
+Replace `_<satellite.example.com>_` with the fully qualified domain name of your Satellite server. Replace `_<webhook_secret>_` with the same secret configured in the `arbiter_webhook_secret` setting. A response of `200`, `201`, or `409` confirms the registration; `409` indicates the webhook was already registered.
+
+[WARNING]
+====
+Use the Satellite host name in the `url` field, not `localhost`. The Hub API runs in a container, so a `localhost` URL points at the container itself and every webhook delivery fails.
+====
+
+.Verification
+
+* Verify that the plugin is loaded. In the Satellite web UI, navigate to *Administer > Settings* and confirm that the *Arbiter Hub* settings group is present.
+
+* Verify that the webhook registration exists on the Arbiter Hub server:
++
+[subs="+quotes"]
+----
+# *curl -s http://localhost:8400/api/webhooks*
+----
++
+The output lists the registered webhooks, including the `https://_<satellite.example.com>_/foreman_arbiter/webhook` endpoint with the `state_transition` event type and `active` status.
+
+* Verify end-to-end delivery. Trigger or wait for a workload state transition on the Arbiter Hub server. The host detail page for the matching Satellite host then shows the attestation sub-status described in xref:satellite-integration-overview[Satellite integration overview].
+
+[role="_additional-resources"]
+.Additional resources
+* xref:satellite-integration-overview[Satellite integration overview]
+* xref:configuring-self-healing-remediation[Configuring self-healing remediation]
+* xref:troubleshooting-satellite-integration[Troubleshooting Satellite integration]
+* xref:accessing-arbiter-hub-web-interface[Accessing the Arbiter Hub web interface]
